@@ -5,7 +5,7 @@ import { RedirectIcon } from "../../icons/Redirect";
 
 declare global {
   interface Window {
-    instgrm?: any;
+    instgrm?: any; 
   }
 }
 
@@ -25,7 +25,10 @@ export const Card = (props: CardProps) => {
 
       if (urlObj.hostname === "youtu.be") {
         videoId = urlObj.pathname.slice(1);
-      } else if (urlObj.hostname === "www.youtube.com" || urlObj.hostname === "youtube.com") {
+      } else if (
+        urlObj.hostname === "www.youtube.com" ||
+        urlObj.hostname === "youtube.com"
+      ) {
         videoId = urlObj.searchParams.get("v") || "";
       }
 
@@ -56,9 +59,11 @@ export const Card = (props: CardProps) => {
       <div className="flex items-center justify-between gap-3 p-4">
         <div className="flex items-center gap-2 min-w-0 flex-1">
           {props.startIcon}
-          <span className="font-semibold text-gray-800 truncate">{props.title}</span>
+          <span className="font-semibold text-gray-800 truncate">
+            {props.title}
+          </span>
         </div>
-
+        
         <div className="flex gap-2 flex-shrink-0">
           <RedirectIcon size="md" />
           {props.onClickDelete && (
