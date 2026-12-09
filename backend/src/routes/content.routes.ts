@@ -1,0 +1,10 @@
+import { Router } from "express";
+import * as ctrl from "../controllers/content.controller";
+import { auth } from "../middleware/auth";
+import { asyncHandler as h } from "../utils/asyncHandler";
+
+export const contentRouter = Router();
+
+contentRouter.post("/content", auth, h(ctrl.createContent));
+contentRouter.get("/contents", auth, h(ctrl.listContents));
+contentRouter.delete("/deleteContent", auth, h(ctrl.deleteContent));
