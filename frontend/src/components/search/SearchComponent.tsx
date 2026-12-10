@@ -2,6 +2,7 @@
 
 import { useState, useCallback, useRef, useEffect } from "react";
 import debounce from "lodash/debounce";
+import { Loader2, Search, X } from "lucide-react";
 import { API_BASE } from "../../lib/config";
 import { getToken } from "../../lib/auth";
 
@@ -102,119 +103,74 @@ export const SearchComponent: React.FC<SearchComponentProps> = ({
   };
 
   return (
-    <div ref={searchRef} className="relative">
-      {/* Search Input */}
-      <div className="relative">
-        <div className="absolute inset-y-0 left-0 pl-3 flex items-center pointer-events-none">
-          <svg
-            className="h-4 w-4 text-gray-400"
-            fill="none"
-            stroke="currentColor"
-            viewBox="0 0 24 24"
-          >
-            <path
-              strokeLinecap="round"
-              strokeLinejoin="round"
-              strokeWidth={2}
-              d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z"
-            />
-          </svg>
-        </div>
+    <div ref={searchRef} className="relative w-full">
+      {/* Search pill */}
+      <div className="group relative">
+        <Search className="pointer-events-none absolute left-4 top-1/2 size-5 -translate-y-1/2 text-ink-soft" />
 
         <input
           type="text"
-          placeholder="Search content..."
+          placeholder="Search your content"
+          aria-label="Search your content"
           value={query}
           onChange={handleChange}
-          className="w-full pl-10 pr-10 py-4 border border-gray-100 rounded-xl 
-                     focus:outline-none focus:ring-2 focus:ring-blue-500 focus:border-transparent
-                     bg-white shadow-md text-sm"
-          style={{ minWidth: "250px" }}
+          className="h-12 w-full rounded-full bg-tonal pl-12 pr-20 text-[15px] text-ink outline-none transition-shadow
+                     placeholder:text-ink-soft focus:bg-surface focus:shadow-g2 focus:ring-1 focus:ring-line"
         />
 
-        {/* Clear button */}
-        {query && (
-          <button
-            onClick={handleClear}
-            className="absolute inset-y-0 right-0 pr-3 flex items-center hover:text-gray-600"
-          >
-            <svg
-              className="h-4 w-4 text-gray-400"
-              fill="none"
-              stroke="currentColor"
-              viewBox="0 0 24 24"
+        <div className="absolute inset-y-0 right-2 flex items-center gap-1">
+          {isSearching && <Loader2 className="size-4 animate-spin text-brand" />}
+          {query && (
+            <button
+              type="button"
+              onClick={handleClear}
+              aria-label="Clear search"
+              className="inline-flex size-8 items-center justify-center rounded-full text-ink-soft transition-colors hover:bg-line/60 hover:text-ink"
             >
-              <path
-                strokeLinecap="round"
-                strokeLinejoin="round"
-                strokeWidth={2}
-                d="M6 18L18 6M6 6l12 12"
-              />
-            </svg>
-          </button>
-        )}
-
-        {/* Loading indicator */}
-        {isSearching && (
-          <div className="absolute inset-y-0 right-8 flex items-center">
-            <div className="animate-spin rounded-full h-4 w-4 border-b-2 border-blue-500"></div>
-          </div>
-        )}
+              <X className="size-4" />
+            </button>
+          )}
+        </div>
       </div>
 
-      {/* Search Results Dropdown */}
+      {/* Results dropdown */}
       {showDropdown && results.length > 0 && (
-        <div
-          className="absolute top-full left-0 right-0 mt-1 bg-white border border-gray-200 
-                        rounded-lg shadow-lg z-50 max-h-96 overflow-y-auto"
-        >
-          <div className="py-2">
-            <div className="px-3 py-2 text-xs text-gray-500 font-medium border-b border-gray-100">
-              Found {results.length} result{results.length !== 1 ? "s" : ""}
-            </div>
-            {results.map((item, idx) => (
-              <button
-                key={`${item._id}-${idx}`}
-                onClick={() => handleResultClick(item)}
-                className="w-full text-left px-3 py-3 hover:bg-gray-50 border-b border-gray-50 
-                           last:border-b-0 transition-colors duration-150"
-              >
-                <div className="flex items-start gap-3">
-                  <div className="flex-shrink-0 mt-1">
-                    <div className="w-2 h-2 bg-blue-500 rounded-full"></div>
-                  </div>
-                  <div className="flex-1 min-w-0">
-                    <h4 className="text-sm font-medium text-gray-900 truncate">{item.title}</h4>
-                    <p className="text-xs text-gray-600 mt-1 line-clamp-2">
-                      {item.description || "No description available"}
-                    </p>
-                    <div className="flex items-center gap-2 mt-2">
-                      <span
-                        className="inline-flex items-center px-2 py-0.5 rounded text-xs 
-                                       font-medium bg-gray-100 text-gray-800"
-                      >
-                        {item.type}
-                      </span>
-                      <span className="text-xs text-gray-500">
-                        Score: {(item.score * 100).toFixed(1)}%
-                      </span>
-                    </div>
-                  </div>
-                </div>
-              </button>
-            ))}
+        <div className="absolute left-0 right-0 top-full z-50 mt-2 max-h-96 animate-fade overflow-y-auto rounded-2xl border border-line bg-surface py-2 shadow-g3">
+          <div className="px-4 py-2 text-xs font-medium text-ink-soft">
+            Found {results.length} result{results.length !== 1 ? "s" : ""}
           </div>
+          {results.map((item, idx) => (
+            <button
+              key={`${item._id}-${idx}`}
+              type="button"
+              onClick={() => handleResultClick(item)}
+              className="flex w-full items-start gap-3 px-4 py-3 text-left transition-colors hover:bg-tonal"
+            >
+              <Search className="mt-0.5 size-4 shrink-0 text-ink-soft" />
+              <div className="min-w-0 flex-1">
+                <h4 className="truncate text-sm font-medium text-ink">{item.title}</h4>
+                <p className="mt-0.5 line-clamp-2 text-xs text-ink-soft">
+                  {item.description || "No description available"}
+                </p>
+                <div className="mt-2 flex items-center gap-2">
+                  <span className="rounded-full bg-tonal px-2 py-0.5 text-xs font-medium text-ink-soft">
+                    {item.type}
+                  </span>
+                  <span className="text-xs text-ink-soft">
+                    Match {(item.score * 100).toFixed(1)}%
+                  </span>
+                </div>
+              </div>
+            </button>
+          ))}
         </div>
       )}
 
       {/* No results message */}
       {showDropdown && query && !isSearching && results.length === 0 && (
-        <div
-          className="absolute top-full left-0 right-0 mt-1 bg-white border border-gray-200 
-                        rounded-lg shadow-lg z-50"
-        >
-          <div className="px-3 py-6 text-center text-gray-500 text-sm">
-            No content found for "{query}"
+        <div className="absolute left-0 right-0 top-full z-50 mt-2 animate-fade rounded-2xl border border-line bg-surface shadow-g3">
+          <div className="px-4 py-6 text-center text-sm text-ink-soft">
+            No content found for &ldquo;{query}&rdquo;
           </div>
         </div>
       )}

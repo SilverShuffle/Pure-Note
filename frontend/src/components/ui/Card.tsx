@@ -1,9 +1,8 @@
 "use client";
 
 import { useEffect } from "react";
-// import type { ReactElement } from "react";
-import { DeleteIcon } from "../../icons/DeleteIcon";
-import { RedirectIcon } from "../../icons/Redirect";
+import { ExternalLink, Trash2 } from "lucide-react";
+import { useTheme } from "@/components/theme/ThemeProvider";
 
 declare global {
   interface Window {
@@ -16,10 +15,23 @@ interface CardProps {
   title: string;
   type: "Youtube" | "Twitter" | "Instagram" | "Notes" | "Link" | "Music";
   link: string;
+  description?: string;
   onClickDelete?: () => void;
 }
 
+const isHttpUrl = (value: string) => /^https?:\/\//i.test(value);
+
+const hostname = (value: string) => {
+  try {
+    return new URL(value).hostname.replace(/^www\./, "");
+  } catch {
+    return value;
+  }
+};
+
 export const Card = (props: CardProps) => {
+  const { theme } = useTheme();
+
   const getYoutubeEmbedUrl = (url: string) => {
     try {
       const urlObj = new URL(url);
@@ -52,30 +64,52 @@ export const Card = (props: CardProps) => {
     }
   }, [props.type, props.link]);
 
-  return (
-    <div className="bg-white rounded-xl shadow-md border border-gray-200 hover:shadow-lg hover:scale-[1.02] transition-all duration-300 ease-out will-change-transform overflow-hidden w-full max-w-sm mx-auto">
-      {/* Card Header */}
-      <div className="flex items-center justify-between gap-3 p-4">
-        <div className="flex items-center gap-2 min-w-0 flex-1">
-          {props.startIcon}
-          <span className="font-semibold text-gray-800 truncate">{props.title}</span>
-        </div>
+  const isEmbed = props.type === "Youtube" || props.type === "Twitter" || props.type === "Instagram";
+  const canOpen = isHttpUrl(props.link);
 
-        <div className="flex gap-2 flex-shrink-0">
-          <RedirectIcon size="md" />
+  return (
+    <article className="flex w-full flex-col overflow-hidden rounded-2xl border border-line bg-surface transition-shadow duration-200 hover:shadow-g1">
+      {/* Header */}
+      <div className="flex items-center gap-3 px-4 py-3">
+        <span className="flex size-8 shrink-0 items-center justify-center rounded-full bg-brand-tonal text-brand-on-tonal [&>svg]:size-4">
+          {props.startIcon}
+        </span>
+        <h3 className="min-w-0 flex-1 truncate text-[15px] font-medium text-ink" title={props.title}>
+          {props.title}
+        </h3>
+
+        <div className="-mr-1 flex shrink-0 items-center">
+          {canOpen && (
+            <a
+              href={props.link}
+              target="_blank"
+              rel="noopener noreferrer"
+              aria-label="Open original"
+              title="Open original"
+              className="inline-flex size-8 items-center justify-center rounded-full text-ink-soft transition-colors hover:bg-tonal hover:text-ink"
+            >
+              <ExternalLink className="size-4" />
+            </a>
+          )}
           {props.onClickDelete && (
-            <div className="hover:bg-red">
-              <DeleteIcon size="md" onClick={props.onClickDelete} />
-            </div>
+            <button
+              type="button"
+              onClick={props.onClickDelete}
+              aria-label="Delete"
+              title="Delete"
+              className="inline-flex size-8 items-center justify-center rounded-full text-ink-soft transition-colors hover:bg-danger-tonal hover:text-danger"
+            >
+              <Trash2 className="size-4" />
+            </button>
           )}
         </div>
       </div>
 
-      {/* Card Content */}
+      {/* Embeds */}
       {props.type === "Youtube" && (
-        <div className="w-full aspect-video rounded-lg overflow-hidden bg-gray-100 mt-4">
+        <div className="aspect-video w-full bg-tonal">
           <iframe
-            className="w-full h-full"
+            className="h-full w-full"
             src={getYoutubeEmbedUrl(props.link)}
             allowFullScreen
             title={props.title}
@@ -85,13 +119,15 @@ export const Card = (props: CardProps) => {
       )}
 
       {props.type === "Twitter" && (
-        <blockquote className="twitter-tweet mt-4" data-width="100%">
-          <a href={props.link}></a>
-        </blockquote>
+        <div className="px-4 pb-4">
+          <blockquote key={theme} className="twitter-tweet" data-width="100%" data-theme={theme}>
+            <a href={props.link}></a>
+          </blockquote>
+        </div>
       )}
 
       {props.type === "Instagram" && (
-        <div className="w-full overflow-hidden rounded-lg mt-4">
+        <div className="w-full overflow-hidden px-4 pb-4">
           <blockquote
             className="instagram-media"
             data-instgrm-permalink={props.link.split("?")[0]}
@@ -106,6 +142,27 @@ export const Card = (props: CardProps) => {
           />
         </div>
       )}
-    </div>
+
+      {/* Notes, links and music have nothing to embed: show what we know about them */}
+      {!isEmbed && (props.description || canOpen) && (
+        <div className="space-y-2 px-4 pb-4">
+          {props.description && (
+            <p className="line-clamp-4 whitespace-pre-wrap text-sm leading-relaxed text-ink-soft">
+              {props.description}
+            </p>
+          )}
+          {canOpen && (
+            <a
+              href={props.link}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="inline-flex max-w-full items-center rounded-full bg-tonal px-3 py-1 text-xs text-ink-soft transition-colors hover:text-ink"
+            >
+              <span className="truncate">{hostname(props.link)}</span>
+            </a>
+          )}
+        </div>
+      )}
+    </article>
   );
 };

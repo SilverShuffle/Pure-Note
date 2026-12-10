@@ -1,9 +1,9 @@
 "use client";
 
-import { Navbar } from "@/components/layout/Navbar";
 import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
 import axios from "axios";
+import { AuthShell } from "@/components/layout/AuthShell";
 import { Button } from "@/components/ui/Button";
 import { API_BASE } from "@/lib/config";
 import { getFlow, setFlow, clearFlow } from "@/lib/flowState";
@@ -105,54 +105,65 @@ export default function OtpPage() {
   if (!state) return null;
 
   return (
-    <div>
-      <Navbar />
-      <div className="h-screen pt-40 px-6 bg-[linear-gradient(to_right,_#9ca3af,_#f1f2f4,_#9ca3af)]">
-        <div className="flex flex-col justify-center items-center max-w-3xl mx-auto backdrop-blur-2xl bg-white/60 p-10 rounded-3xl shadow-xl border">
-          <h3 className="text-4xl font-bold mb-2">{state.heading}</h3>
-          <p className="text-gray-600">{state.description}</p>
-          <p className="text-sm text-gray-600">
-            Code sent to <span className="font-semibold">{state.email}</span>
-          </p>
+    <AuthShell
+      title={state.heading}
+      subtitle={
+        <>
+          {state.description}
+          <br />
+          Code sent to <span className="font-medium text-ink">{state.email}</span>
+        </>
+      }
+    >
+      <form
+        onSubmit={(e) => {
+          e.preventDefault();
+          submitOtp();
+        }}
+      >
+        <div className="flex justify-center gap-2 sm:gap-3">
+          {otp.map((digit, index) => (
+            <input
+              key={index}
+              type="text"
+              inputMode="numeric"
+              autoComplete={index === 0 ? "one-time-code" : "off"}
+              aria-label={`Digit ${index + 1}`}
+              maxLength={1}
+              value={digit}
+              onChange={(e) => {
+                const newOtp = [...otp];
+                newOtp[index] = e.target.value;
+                setOtp(newOtp);
+                if (e.target.value && index < 5) {
+                  inputRefs.current[index + 1]?.focus();
+                }
+              }}
+              onKeyDown={(e) => {
+                if (e.key === "Backspace" && !otp[index] && index > 0) {
+                  inputRefs.current[index - 1]?.focus();
+                }
+              }}
+              //@ts-ignore
+              ref={(el) => (inputRefs.current[index] = el)}
+              className="size-12 rounded-xl border border-line bg-surface text-center text-xl font-medium text-ink outline-none transition-colors hover:border-ink-soft focus:border-brand focus:ring-1 focus:ring-brand disabled:opacity-60 sm:size-14"
+              disabled={isSubmitting}
+            />
+          ))}
+        </div>
 
-          <div className="flex gap-3 mt-6">
-            {otp.map((digit, index) => (
-              <input
-                key={index}
-                type="text"
-                inputMode="numeric"
-                maxLength={1}
-                value={digit}
-                onChange={(e) => {
-                  const newOtp = [...otp];
-                  newOtp[index] = e.target.value;
-                  setOtp(newOtp);
-                  if (e.target.value && index < 5) {
-                    inputRefs.current[index + 1]?.focus();
-                  }
-                }}
-                onKeyDown={(e) => {
-                  if (e.key === "Backspace" && !otp[index] && index > 0) {
-                    inputRefs.current[index - 1]?.focus();
-                  }
-                }}
-                //@ts-ignore
-                ref={(el) => (inputRefs.current[index] = el)}
-                className="w-12 h-12 text-center text-xl border border-gray-400 rounded-lg focus:ring-2 focus:ring-primary-500"
-                disabled={isSubmitting}
-              />
-            ))}
-          </div>
-
+        <div className="mt-8">
           <Button
+            type="submit"
             variant="primary"
-            text={isSubmitting ? "Verifying..." : "Submit OTP"}
-            onClick={submitOtp}
+            size="lg"
+            fullWidth
+            text={isSubmitting ? "Verifying…" : "Verify code"}
             //@ts-ignore
             disabled={isSubmitting || otp.some((d) => !d)}
           />
         </div>
-      </div>
-    </div>
+      </form>
+    </AuthShell>
   );
 }

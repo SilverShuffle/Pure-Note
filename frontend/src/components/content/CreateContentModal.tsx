@@ -1,9 +1,10 @@
 "use client";
 
 import { useState } from "react";
-import { CrossIcon } from "../../icons/CrossIcon";
-import { Button } from "../ui/Button";
 import axios from "axios";
+import { Button } from "../ui/Button";
+import { Modal } from "../ui/Modal";
+import { SelectField, TextArea, TextField } from "../ui/Field";
 import { API_BASE } from "../../lib/config";
 import { getToken } from "../../lib/auth";
 
@@ -58,97 +59,53 @@ export function CreateContentModal({ open, onClose }: CreateContentModalProps) {
   };
 
   return (
-    <div>
-      {open && (
-        <div
-          className="w-screen h-screen bg-slate-500 fixed top-0 left-0 bg-opacity-60 flex justify-center items-center"
-          onClick={onClose}
-        >
-          <div
-            className="flex flex-col justify-between bg-white opacity-100 p-4 rounded-lg shadow-lg"
-            onClick={(e) => {
-              e.stopPropagation();
-            }}
-          >
-            <div className="flex justify-end">
-              <CrossIcon size="lg" onClick={onClose} />
-            </div>
-            <div className="flex justify-center text-lg pb-2">Add Content</div>
+    <Modal open={open} onClose={onClose} title="Add content">
+      <form
+        className="space-y-4"
+        onSubmit={(e) => {
+          e.preventDefault();
+          handleSubmit();
+        }}
+      >
+        <TextField
+          label="Title"
+          placeholder="Give it a name"
+          value={title}
+          onChange={(e) => setTitle(e.target.value)}
+          autoFocus
+        />
 
-            <div className="flex flex-col">
-              <Input
-                placeholder="Title"
-                value={title}
-                onChange={(e: any) => setTitle(e.target.value)}
-              />
-              <Input
-                placeholder="Link"
-                value={link}
-                onChange={(e: any) => setLink(e.target.value)}
-              />
-              <select
-                className={`px-4 pt-2 border rounded m-2 pb-2 ${
-                  type === "" ? "text-gray-400" : "text-black"
-                }`}
-                value={type}
-                onChange={(e) => setType(e.target.value)}
-              >
-                <option value="" disabled hidden>
-                  Choose a Type
-                </option>
-                <option value="Notes" className="text-black">
-                  Notes
-                </option>
-                <option value="Twitter" className="text-black">
-                  Twitter
-                </option>
-                <option value="Youtube" className="text-black">
-                  Youtube
-                </option>
-                <option value="Instagram" className="text-black">
-                  Instagram
-                </option>
-                <option value="Music" className="text-black">
-                  Music
-                </option>
-                <option value="Link" className="text-black">
-                  Link
-                </option>
-              </select>
+        <SelectField label="Type" value={type} onChange={(e) => setType(e.target.value)}>
+          <option value="" disabled hidden>
+            Choose a type
+          </option>
+          <option value="Notes">Notes</option>
+          <option value="Twitter">Twitter</option>
+          <option value="Youtube">Youtube</option>
+          <option value="Instagram">Instagram</option>
+          <option value="Music">Music</option>
+          <option value="Link">Link</option>
+        </SelectField>
 
-              <textarea
-                className="px-4 py-2 border rounded m-2 resize-y min-h-[80px]"
-                placeholder={type === "Notes" ? "Description" : "Description (Optional)"}
-                value={description}
-                onChange={(e) => setDescription(e.target.value)}
-              />
+        <TextField
+          label={type === "Music" || type === "Notes" ? "Link (optional)" : "Link"}
+          placeholder="https://"
+          value={link}
+          onChange={(e) => setLink(e.target.value)}
+        />
 
-              <div className="flex justify-center p-3">
-                <Button variant="primary" size="sm" onClick={handleSubmit} text="Submit" />
-              </div>
-            </div>
-          </div>
+        <TextArea
+          label={type === "Notes" ? "Description" : "Description (optional)"}
+          placeholder={type === "Notes" ? "Write your note" : "Add some context to help search find it"}
+          value={description}
+          onChange={(e) => setDescription(e.target.value)}
+        />
+
+        <div className="flex justify-end gap-2 pt-2">
+          <Button variant="secondary" text="Cancel" onClick={onClose} />
+          <Button variant="primary" text="Save" type="submit" />
         </div>
-      )}
-    </div>
-  );
-}
-
-interface InputProps {
-  value: string;
-  onChange: (e: React.ChangeEvent<HTMLInputElement>) => void;
-  placeholder: string;
-}
-function Input({ value, onChange, placeholder }: InputProps) {
-  return (
-    <div>
-      <input
-        type="text"
-        className="px-4 py-2 border rounded m-2"
-        placeholder={placeholder}
-        value={value}
-        onChange={onChange}
-      />
-    </div>
+      </form>
+    </Modal>
   );
 }

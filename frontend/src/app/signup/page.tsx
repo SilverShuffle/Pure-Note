@@ -1,14 +1,15 @@
 "use client";
 
-import { Navbar } from "@/components/layout/Navbar";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import axios from "axios";
 import { useState, useEffect } from "react";
+import { Eye, EyeOff, Lock, Mail, User } from "lucide-react";
+import { AuthShell, authLink } from "@/components/layout/AuthShell";
+import { Button } from "@/components/ui/Button";
+import { TextField, iconButtonClass } from "@/components/ui/Field";
 import { signupSchema } from "@/lib/validation";
 import { setFlow } from "@/lib/flowState";
-import { EyeIcon } from "@/icons/EyeIcon";
-import { EyeHideIcon } from "@/icons/EyeHideIcon";
 import { API_BASE } from "@/lib/config";
 
 export default function SignUp() {
@@ -93,103 +94,114 @@ export default function SignUp() {
     router.push("/otp");
   }
 
+  // Validation error wins; otherwise show the live availability check while focused.
+  const usernameHint = errors.username
+    ? { text: errors.username, tone: "danger" as const }
+    : usernameFocused && usernameStatus === "available"
+      ? { text: "Username is available", tone: "success" as const }
+      : usernameFocused && usernameStatus === "taken"
+        ? { text: "Username already taken", tone: "danger" as const }
+        : usernameFocused && usernameStatus === "error"
+          ? { text: "Error checking username", tone: "danger" as const }
+          : null;
+
+  const emailHint = errors.email
+    ? { text: errors.email, tone: "danger" as const }
+    : emailFocused && emailStatus === "available"
+      ? { text: "Email is available", tone: "success" as const }
+      : emailFocused && emailStatus === "taken"
+        ? { text: "Email already in use", tone: "danger" as const }
+        : emailFocused && emailStatus === "error"
+          ? { text: "Error checking email", tone: "danger" as const }
+          : null;
+
   return (
-    <div>
-      <Navbar />
-      <div className="h-screen pt-40 pb-20 px-6 text-center relative z-10 bg-[linear-gradient(to_right,_#9ca3af,_#f1f2f4,_#9ca3af)]">
-        <div className="flex flex-col justify-center items-center max-w-3xl mx-auto backdrop-blur-2xl bg-white/60 p-10 rounded-3xl shadow-xl border border-primary-200">
-          <h4 className="md:text-5xl font-extrabold leading-tight mb-6">Sign Up</h4>
-          <div className="flex flex-col gap-5 mb-6">
-            {/* Username Input */}
-            <div>
-              <input
-                type="text"
-                value={username}
-                onChange={(e) => {
-                  setUsername(e.target.value);
-                  clearError("username");
-                }}
-                onFocus={() => setUsernameFocused(true)}
-                onBlur={() => setUsernameFocused(false)}
-                placeholder="Username"
-                className="w-80 pl-12 pr-4 py-4 rounded-2xl bg-white/70 border shadow-md focus:ring-2 focus:ring-primary-500"
-              />
-              {errors.username && <p className="text-red-600 text-sm">{errors.username}</p>}
-              {usernameFocused && usernameStatus === "available" && (
-                <p className="text-green-600 text-sm">Username is available ✅</p>
-              )}
-              {usernameFocused && usernameStatus === "taken" && (
-                <p className="text-red-600 text-sm">Username already taken ❌</p>
-              )}
-              {usernameFocused && usernameStatus === "error" && (
-                <p className="text-red-400 text-sm">Error checking username</p>
-              )}
-            </div>
+    <AuthShell
+      title="Create your account"
+      subtitle="Start building your second brain"
+      footer={
+        <p>
+          Already have an account?{" "}
+          <Link href="/login" className={authLink}>
+            Log in
+          </Link>
+        </p>
+      }
+    >
+      <form
+        className="space-y-4"
+        onSubmit={(e) => {
+          e.preventDefault();
+          handleClick();
+        }}
+      >
+        <TextField
+          type="text"
+          label="Username"
+          icon={<User />}
+          value={username}
+          onChange={(e) => {
+            setUsername(e.target.value);
+            clearError("username");
+          }}
+          onFocus={() => setUsernameFocused(true)}
+          onBlur={() => setUsernameFocused(false)}
+          autoComplete="username"
+          hint={usernameHint?.text}
+          tone={usernameHint?.tone}
+        />
 
-            {/* Email Input */}
-            <div>
-              <input
-                type="text"
-                value={email}
-                onChange={(e) => {
-                  setEmail(e.target.value);
-                  clearError("email");
-                }}
-                onFocus={() => setEmailFocused(true)}
-                onBlur={() => setEmailFocused(false)}
-                placeholder="Email"
-                className="w-80 pl-12 pr-4 py-4 rounded-2xl bg-white/70 border shadow-md focus:ring-2 focus:ring-primary-500"
-              />
-              {errors.email && <p className="text-red-600 text-sm">{errors.email}</p>}
-              {emailFocused && emailStatus === "available" && (
-                <p className="text-green-600 text-sm">Email is available ✅</p>
-              )}
-              {emailFocused && emailStatus === "taken" && (
-                <p className="text-red-600 text-sm">Email already in use ❌</p>
-              )}
-              {emailFocused && emailStatus === "error" && (
-                <p className="text-red-400 text-sm">Error checking email</p>
-              )}
-            </div>
+        <TextField
+          type="text"
+          label="Email"
+          icon={<Mail />}
+          value={email}
+          onChange={(e) => {
+            setEmail(e.target.value);
+            clearError("email");
+          }}
+          onFocus={() => setEmailFocused(true)}
+          onBlur={() => setEmailFocused(false)}
+          autoComplete="email"
+          hint={emailHint?.text}
+          tone={emailHint?.tone}
+        />
 
-            {/* Password Input */}
-            <div className="relative">
-              <input
-                type={showPassword ? "text" : "password"}
-                value={password}
-                onChange={(e) => {
-                  setPassword(e.target.value);
-                  clearError("password");
-                }}
-                placeholder="Password"
-                className="pl-12 pr-10 py-4 w-80 rounded-2xl bg-white/70 border shadow-md focus:ring-2 focus:ring-primary-500"
-              />
-              <span
-                className="absolute top-4 right-4 cursor-pointer text-gray-600"
-                onClick={() => setShowPassword((prev) => !prev)}
-              >
-                {showPassword ? <EyeHideIcon size="md" /> : <EyeIcon size="md" />}
-              </span>
-              {errors.password && <p className="text-red-600 text-sm">{errors.password}</p>}
-            </div>
-          </div>
+        <TextField
+          type={showPassword ? "text" : "password"}
+          label="Password"
+          icon={<Lock />}
+          value={password}
+          onChange={(e) => {
+            setPassword(e.target.value);
+            clearError("password");
+          }}
+          autoComplete="new-password"
+          hint={errors.password}
+          tone={errors.password ? "danger" : undefined}
+          trailing={
+            <button
+              type="button"
+              onClick={() => setShowPassword((prev) => !prev)}
+              aria-label={showPassword ? "Hide password" : "Show password"}
+              className={iconButtonClass}
+            >
+              {showPassword ? <EyeOff className="size-[18px]" /> : <Eye className="size-[18px]" />}
+            </button>
+          }
+        />
 
-          <button
-            onClick={handleClick}
-            className="w-80 h-[50px] bg-primary-800 text-white font-semibold text-xl hover:bg-primary-900 shadow-lg hover:scale-105 transition-all duration-300 rounded-xl"
+        <div className="pt-2">
+          <Button
+            type="submit"
+            variant="primary"
+            size="lg"
+            fullWidth
+            text="Sign up"
             disabled={emailStatus === "taken" || usernameStatus === "taken"}
-          >
-            Sign Up
-          </button>
-
-          <div className="pt-6 text-gray-500">
-            Already have an account?{" "}
-            <Link href="/login" className="text-gray-900 font-semibold">
-              Login
-            </Link>
-          </div>
+          />
         </div>
-      </div>
-    </div>
+      </form>
+    </AuthShell>
   );
 }

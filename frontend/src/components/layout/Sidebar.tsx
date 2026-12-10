@@ -1,6 +1,7 @@
 "use client";
 
 import Link from "next/link";
+import { LogOut, X } from "lucide-react";
 import { AllContentIcon } from "../../icons/AllContentIcon";
 import { AppLogo } from "../../icons/AppLogo";
 import { InstaIcon } from "../../icons/InstaIcon";
@@ -9,100 +10,120 @@ import { MusicIcon } from "../../icons/MusicIcon";
 import { NotesIcon } from "../../icons/NotesIcon";
 import { TwitterIcon } from "../../icons/TwitterIcon";
 import { YoutubeIcon } from "../../icons/YoutubeIcon";
-import { Button } from "../ui/Button";
-import { X } from "lucide-react";
 import { clearToken } from "../../lib/auth";
+import { cn } from "../../lib/cn";
 
 interface SidebarProps {
   specificContent: (title: string) => void;
   sidebarOpen: boolean;
   setSidebarOpen: (open: boolean) => void;
   isMobile: boolean;
+  /** Currently selected category, used to highlight the active item. */
+  selected?: string;
 }
 
 interface OptionProps {
   icon: React.ReactElement;
   title: string;
+  active: boolean;
   onClick: (title: string) => void;
 }
 
-export function Sidebar({ specificContent, sidebarOpen, setSidebarOpen, isMobile }: SidebarProps) {
+export function Sidebar({
+  specificContent,
+  sidebarOpen,
+  setSidebarOpen,
+  isMobile,
+  selected = "All Content",
+}: SidebarProps) {
+  const options: Array<{ title: string; icon: React.ReactElement }> = [
+    { title: "All Content", icon: <AllContentIcon size="md" /> },
+    { title: "Notes", icon: <NotesIcon size="md" /> },
+    { title: "Twitter", icon: <TwitterIcon size="md" /> },
+    { title: "Instagram", icon: <InstaIcon size="md" /> },
+    { title: "Youtube", icon: <YoutubeIcon size="md" /> },
+    { title: "Music", icon: <MusicIcon size="md" /> },
+    { title: "Link", icon: <LinkIcon size="md" /> },
+  ];
+
   return (
-    <div
-      className={`${
-        isMobile ? "fixed" : "relative"
-      } top-0 left-0 h-screen w-64 bg-white border-r-2 border-gray-200 shadow-lg z-40 transform transition-transform duration-300 ease-in-out ${
-        sidebarOpen ? "translate-x-0" : "-translate-x-full"
-      }`}
+    <aside
+      aria-label="Content categories"
+      className={cn(
+        "overflow-hidden transition-[width,transform] duration-200 ease-out",
+        isMobile
+          ? cn(
+              "fixed inset-y-0 left-0 z-40 w-72 bg-surface shadow-g3",
+              sidebarOpen ? "translate-x-0" : "-translate-x-full",
+            )
+          : cn("sticky top-0 h-screen shrink-0", sidebarOpen ? "w-72" : "w-0"),
+      )}
     >
-      <div className="flex flex-col justify-between h-full">
-        {/* Header */}
-        <div className="flex-1">
-          <div className="flex items-center justify-between p-4 border-b border-gray-100">
-            <div className="flex items-center gap-2">
-              <AppLogo />
-              <Link href="/" className="flex-shrink-0">
-                <div className="text-xl font-semibold text-gray-800 whitespace-nowrap">
-                  Pure Note
-                </div>
-              </Link>
-            </div>
+      {/* Fixed-width inner box so content doesn't squash while the width animates */}
+      <div className="flex h-full w-72 flex-col px-3 py-4">
+        <div className="flex items-center justify-between px-3 pb-4">
+          <Link href="/" className="flex items-center gap-2.5 text-ink">
+            <AppLogo size={30} className="text-brand" />
+            <span className="whitespace-nowrap text-xl font-medium tracking-tight">Pure Note</span>
+          </Link>
 
-            {/* Close button - always visible */}
+          {isMobile && (
             <button
-              className="p-1 rounded-md hover:bg-gray-100 transition-colors flex-shrink-0"
+              type="button"
               onClick={() => setSidebarOpen(false)}
-              title="Close sidebar"
+              aria-label="Close sidebar"
+              className="inline-flex size-9 items-center justify-center rounded-full text-ink-soft transition-colors hover:bg-tonal hover:text-ink"
             >
-              <X size={20} className="text-gray-600" />
+              <X className="size-5" />
             </button>
-          </div>
-
-          {/* Navigation Options */}
-          <div className="flex flex-col py-4">
-            <Option
-              icon={<AllContentIcon size="md" />}
-              title="All Content"
-              onClick={specificContent}
-            />
-            <Option icon={<NotesIcon size="md" />} title="Notes" onClick={specificContent} />
-            <Option icon={<TwitterIcon size="md" />} title="Twitter" onClick={specificContent} />
-            <Option icon={<InstaIcon size="md" />} title="Instagram" onClick={specificContent} />
-            <Option icon={<YoutubeIcon size="md" />} title="Youtube" onClick={specificContent} />
-            <Option icon={<MusicIcon size="md" />} title="Music" onClick={specificContent} />
-            <Option icon={<LinkIcon size="md" />} title="Link" onClick={specificContent} />
-          </div>
+          )}
         </div>
 
-        {/* Footer with logout */}
-        <div className="flex justify-center p-4 border-t border-gray-100">
-          <Button
-            variant="primary"
-            size="md"
+        <nav className="flex flex-1 flex-col gap-0.5 overflow-y-auto">
+          {options.map((o) => (
+            <Option
+              key={o.title}
+              icon={o.icon}
+              title={o.title}
+              active={selected === o.title}
+              onClick={specificContent}
+            />
+          ))}
+        </nav>
+
+        <div className="border-t border-line pt-3">
+          <button
+            type="button"
             onClick={() => {
               clearToken();
               window.location.href = "/";
             }}
-            text="Log Out"
-          />
+            className="flex h-11 w-full items-center gap-4 rounded-full px-4 text-sm font-medium text-ink-soft transition-colors hover:bg-tonal hover:text-ink"
+          >
+            <LogOut className="size-5" />
+            Log out
+          </button>
         </div>
       </div>
-    </div>
+    </aside>
   );
 }
 
-function Option({ icon, title, onClick }: OptionProps) {
+function Option({ icon, title, active, onClick }: OptionProps) {
   return (
-    <div
-      className="flex items-center px-4 py-3 gap-3 cursor-pointer hover:bg-primary-300 mx-2 rounded-lg transition-all duration-200 group"
+    <button
+      type="button"
       onClick={() => onClick(title)}
+      aria-current={active ? "page" : undefined}
+      className={cn(
+        "flex h-11 w-full items-center gap-4 rounded-full px-4 text-sm transition-colors",
+        active
+          ? "bg-brand-tonal font-medium text-brand-on-tonal"
+          : "text-ink hover:bg-tonal",
+      )}
     >
-      <div className="flex-shrink-0 text-gray-600 group-hover:text-primary-900 transition-colors">
-        {icon}
-      </div>
-      <span className="truncate text-gray-700 group-hover:text-primary-900 font-medium">
-        {title}
-      </span>
-    </div>
+      <span className="flex size-5 shrink-0 items-center justify-center [&>svg]:size-5">{icon}</span>
+      <span className="truncate">{title}</span>
+    </button>
   );
 }

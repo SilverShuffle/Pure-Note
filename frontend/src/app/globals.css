@@ -1,49 +1,82 @@
-/* @import url('https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&display=swap'); */
-
 @tailwind base;
 @tailwind components;
 @tailwind utilities;
 
-/* @layer base {
+@layer base {
+  /* ---------- Light theme (default) ---------- */
+  :root {
+    --page: 248 250 253; /* #f8fafd */
+    --surface: 255 255 255; /* #ffffff */
+    --tonal: 233 238 246; /* #e9eef6 */
+    --line: 218 220 224; /* #dadce0 */
+    --ink: 32 33 36; /* #202124 */
+    --ink-soft: 95 99 104; /* #5f6368 */
+    --brand: 26 115 232; /* #1a73e8 */
+    --brand-hover: 25 103 210; /* #1967d2 */
+    --on-brand: 255 255 255;
+    --brand-tonal: 232 240 254; /* #e8f0fe */
+    --on-brand-tonal: 25 103 210;
+    --danger: 217 48 37; /* #d93025 */
+    --danger-tonal: 252 232 230; /* #fce8e6 */
+    --success: 24 128 56; /* #188038 */
+  }
+
+  /* ---------- Dark theme ---------- */
+  .dark {
+    --page: 32 33 36; /* #202124 */
+    --surface: 41 42 45; /* #292a2d */
+    --tonal: 48 49 52; /* #303134 */
+    --line: 60 64 67; /* #3c4043 */
+    --ink: 232 234 237; /* #e8eaed */
+    --ink-soft: 154 160 166; /* #9aa0a6 */
+    --brand: 138 180 248; /* #8ab4f8 */
+    --brand-hover: 174 203 250; /* #aecbfa */
+    --on-brand: 32 33 36;
+    --brand-tonal: 57 68 87;
+    --on-brand-tonal: 174 203 250;
+    --danger: 242 139 130; /* #f28b82 */
+    --danger-tonal: 74 54 55;
+    --success: 129 201 149; /* #81c995 */
+  }
+
+  html {
+    color-scheme: light;
+    scroll-behavior: smooth;
+  }
+  html.dark {
+    color-scheme: dark;
+  }
+
   body {
-    font-family: 'Inter', sans-serif;
-    @apply bg-primary-50 text-primary-800;
+    @apply bg-page font-sans text-ink antialiased;
+  }
+
+  ::selection {
+    background: rgb(var(--brand) / 0.25);
+  }
+
+  :focus-visible {
+    outline: 2px solid rgb(var(--brand));
+    outline-offset: 2px;
+  }
+
+  /* Keep browser autofill from painting a bright box in dark mode */
+  input:-webkit-autofill,
+  input:-webkit-autofill:focus {
+    -webkit-text-fill-color: rgb(var(--ink));
+    box-shadow: 0 0 0 1000px rgb(var(--surface)) inset;
+    transition: background-color 9999s ease-out;
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    html {
+      scroll-behavior: auto;
+    }
+    *,
+    *::before,
+    *::after {
+      animation-duration: 0.01ms !important;
+      transition-duration: 0.01ms !important;
+    }
   }
 }
-
-@layer components {
-  .animate-fade-in {
-    animation: fadeIn 0.8s ease-out forwards;
-  }
-
-  .animate-slide-up {
-    animation: slideUp 0.8s ease-out forwards;
-  }
-
-  .glass-effect {
-    backdrop-filter: blur(10px);
-    -webkit-backdrop-filter: blur(10px);
-  }
-}
-
-@layer utilities {
-  @keyframes fadeIn {
-    from {
-      opacity: 0;
-    }
-    to {
-      opacity: 1;
-    }
-  }
-
-  @keyframes slideUp {
-    from {
-      opacity: 0;
-      transform: translateY(30px);
-    }
-    to {
-      opacity: 1;
-      transform: translateY(0);
-    }
-  }
-} */

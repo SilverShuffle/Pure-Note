@@ -2,10 +2,12 @@
 
 import { useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
-import { Navbar } from "@/components/layout/Navbar";
-import { signupSchema } from "@/lib/validation";
-
 import axios from "axios";
+import { Lock } from "lucide-react";
+import { AuthShell } from "@/components/layout/AuthShell";
+import { Button } from "@/components/ui/Button";
+import { TextField } from "@/components/ui/Field";
+import { signupSchema } from "@/lib/validation";
 import { API_BASE } from "@/lib/config";
 import { getFlow, clearFlow } from "@/lib/flowState";
 
@@ -61,33 +63,34 @@ export default function ResetPassword() {
   if (!flow) return null;
 
   return (
-    <div>
-      <Navbar />
-      <div className="h-screen pt-40 pb-20 px-6 text-center bg-[linear-gradient(to_right,_#9ca3af,_#f1f2f4,_#9ca3af)]">
-        <div className="flex flex-col justify-center items-center max-w-3xl mx-auto backdrop-blur-2xl bg-white/60 p-10 rounded-3xl shadow-xl border">
-          <h4 className="text-4xl font-bold mb-6">Reset Your Password</h4>
-          <input
-            type="password"
-            placeholder="New Password"
-            value={password}
-            onChange={(e) => setPassword(e.target.value)}
-            className="w-80 pl-4 pr-4 py-4 mb-4 rounded-2xl bg-white/70 border shadow-md focus:ring-2 focus:ring-primary-500"
-          />
-          <input
-            type="password"
-            placeholder="Confirm New Password"
-            value={confirmPassword}
-            onChange={(e) => setConfirmPassword(e.target.value)}
-            className="w-80 pl-4 pr-4 py-4 mb-6 rounded-2xl bg-white/70 border shadow-md focus:ring-2 focus:ring-primary-500"
-          />
-          <button
-            onClick={handleReset}
-            className="w-80 h-[50px] bg-primary-800 text-white font-semibold text-xl hover:bg-primary-900 shadow-lg hover:scale-105 transition-all duration-300 rounded-xl"
-          >
-            Reset Password
-          </button>
+    <AuthShell title="Reset your password" subtitle="Choose a strong new password for your account">
+      <form
+        className="space-y-4"
+        onSubmit={(e) => {
+          e.preventDefault();
+          handleReset();
+        }}
+      >
+        <TextField
+          type="password"
+          label="New password"
+          icon={<Lock />}
+          value={password}
+          onChange={(e) => setPassword(e.target.value)}
+          autoComplete="new-password"
+        />
+        <TextField
+          type="password"
+          label="Confirm new password"
+          icon={<Lock />}
+          value={confirmPassword}
+          onChange={(e) => setConfirmPassword(e.target.value)}
+          autoComplete="new-password"
+        />
+        <div className="pt-2">
+          <Button type="submit" variant="primary" size="lg" fullWidth text="Reset password" />
         </div>
-      </div>
-    </div>
+      </form>
+    </AuthShell>
   );
 }

@@ -1,29 +1,48 @@
 "use client";
 
 import type { ReactElement } from "react";
+import { cn } from "@/lib/cn";
+
+type Variant = "primary" | "secondary" | "danger";
+type Size = "sm" | "md" | "lg";
 
 interface ButtonProps {
-  variant: "primary" | "secondary";
-  size?: "sm" | "md" | "lg";
+  variant: Variant;
+  size?: Size;
   text: string;
-  startIcon?: ReactElement; // ? makes this field optional
-  // endIcon?: ReactElement; // ? makes this field optional
+  startIcon?: ReactElement;
   onClick?: () => void;
   disabled?: boolean;
+  type?: "button" | "submit";
+  fullWidth?: boolean;
+  /** Show only the icon on small screens (the text stays available to screen readers). */
+  hideTextOnMobile?: boolean;
+  className?: string;
 }
 
-const variantStyles = {
-  primary:
-    "bg-primary-800 text-white font-semibold hover:bg-primary-900 shadow-lg hover:scale-105 transition-all duration-300 ease-out will-change-transform px-4 py-2 rounded-xl",
-  secondary:
-    "bg-white text-primary-800 font-semibold hover:bg-primary-50 shadow-lg hover:scale-105 transition-all duration-300 ease-out will-change-transform px-4 py-2 rounded-xl",
+const base =
+  "inline-flex items-center justify-center gap-2 rounded-full font-medium whitespace-nowrap " +
+  "transition-colors duration-150 disabled:cursor-not-allowed disabled:opacity-50";
+
+const variantStyles: Record<Variant, string> = {
+  primary: "bg-brand text-brand-on hover:bg-brand-hover hover:shadow-g1",
+  secondary: "border border-line bg-transparent text-brand hover:bg-brand-tonal",
+  danger: "border border-line bg-transparent text-danger hover:bg-danger-tonal",
 };
-const defaultStyles = "rounded-md flex item-center";
-const sizeStyles = {
-  sm: "py-1 px-2",
-  md: "py-2 px-4",
-  lg: "py-4 px-6",
+
+const sizeStyles: Record<Size, string> = {
+  sm: "h-9 px-4 text-sm",
+  md: "h-10 px-5 text-sm",
+  lg: "h-12 px-7 text-base",
 };
+
+/** Class string for things that must look like a button but be a <Link>/<a>. */
+export const buttonStyles = (
+  variant: Variant,
+  size: Size = "md",
+  fullWidth = false,
+  className?: string,
+) => cn(base, variantStyles[variant], sizeStyles[size], fullWidth && "w-full", className);
 
 export const Button = ({
   variant,
@@ -32,16 +51,24 @@ export const Button = ({
   startIcon,
   onClick,
   disabled,
-}: ButtonProps) => {
-  // ButtonProps is the structure of Button(type of props)
-  return (
-    <button
-      onClick={onClick}
-      disabled={disabled}
-      className={`${variantStyles[variant]} ${defaultStyles} ${sizeStyles[size]}`}
-    >
-      {startIcon ? <div className="flex item-center justify-center p-2">{startIcon}</div> : null}{" "}
-      {<div className="flex item-center justify-center p-1 mr-1">{text}</div>}
-    </button>
-  );
-};
+  type = "button",
+  fullWidth,
+  hideTextOnMobile,
+  className,
+}: ButtonProps) => (
+  <button
+    type={type}
+    onClick={onClick}
+    disabled={disabled}
+    aria-label={hideTextOnMobile ? text : undefined}
+    className={cn(
+      buttonStyles(variant, size, fullWidth, className),
+      hideTextOnMobile && "max-sm:size-9 max-sm:px-0",
+    )}
+  >
+    {startIcon ? (
+      <span className="inline-flex shrink-0 items-center [&>svg]:size-[18px]">{startIcon}</span>
+    ) : null}
+    <span className={cn(hideTextOnMobile && startIcon && "max-sm:hidden")}>{text}</span>
+  </button>
+);

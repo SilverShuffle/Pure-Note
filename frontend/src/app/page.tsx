@@ -1,15 +1,14 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { Button } from "@/components/ui/Button";
-// import { AppLogo } from "@/icons/AppLogo";
-import { FeatureCard } from "@/components/home/FeatureCard";
-import { CaptureIcon } from "@/icons/CaptureIcon";
-import { SearchIcon } from "@/icons/SearchIcon";
-import { ConnectedIcon } from "@/icons/ConnectedIcon";
 import Link from "next/link";
+import { Bookmark, Network, Search, Sparkles } from "lucide-react";
+import { buttonStyles } from "@/components/ui/Button";
+import { FeatureCard } from "@/components/home/FeatureCard";
 import { Navbar } from "@/components/layout/Navbar";
 import { getToken, clearToken } from "@/lib/auth";
+
+const sources = ["Notes", "YouTube", "Twitter", "Instagram", "Music", "Links"];
 
 export default function Home() {
   const [token, setTokenState] = useState("");
@@ -26,142 +25,102 @@ export default function Home() {
   }
 
   return (
-    <main className="min-h-screen bg-gradient-to-br from-primary-50 to-primary-100 text-primary-900 font-inter">
+    <main className="min-h-screen bg-page text-ink">
       <Navbar render={handleLogOut} />
 
-      {/* Hero Section */}
-      <section className="pt-32 pb-20 px-6 text-center relative z-10 bg-[linear-gradient(to_right,_#9ca3af,_#f1f2f4,_#9ca3af)]">
-        {/* Hero Content Box */}
-        <div className="max-w-4xl mx-auto backdrop-blur-2xl bg-white/60 p-10 rounded-3xl shadow-xl border border-primary-200 relative z-10">
-          <h2 className="text-5xl md:text-6xl font-extrabold leading-tight tracking-tight mb-6">
-            Your{" "}
-            <span className="text-transparent bg-clip-text bg-gradient-to-r from-primary-700 to-primary-400">
-              Second Brain
-            </span>{" "}
-          </h2>
+      {/* Hero */}
+      <section className="mx-auto max-w-4xl px-6 pb-20 pt-40 text-center sm:pt-48">
+        <h1 className="text-5xl font-medium leading-[1.1] tracking-tight sm:text-6xl md:text-7xl">
+          Your second brain,
+          <br />
+          one search away
+        </h1>
 
-          <p className="text-lg md:text-xl text-primary-700 mb-8 leading-relaxed">
-            Collect links, notes, and knowledge from everywhere. Let Us organize, connect, and
-            retrieve them when you need.
-          </p>
+        <p className="mx-auto mt-6 max-w-xl text-lg leading-relaxed text-ink-soft">
+          Collect links, notes and posts from everywhere. Pure Note organizes them and finds the
+          right one when you ask.
+        </p>
 
-          {/* Search Input */}
-          <div className="relative max-w-xl mx-auto mb-6">
-            <input
-              type="text"
-              placeholder="Ask something like 'Find my AI notes'"
-              className="w-full pl-12 pr-4 py-4 text-base rounded-2xl shadow-md bg-white/70 backdrop-blur-xl border border-primary-200 focus:ring-2 focus:ring-primary-500 outline-none"
-            />
-            <div className="absolute left-4 top-1/2 transform -translate-y-1/2">
-              <svg
-                className="w-5 h-5 text-primary-400"
-                fill="none"
-                stroke="currentColor"
-                viewBox="0 0 24 24"
-              >
-                <path
-                  strokeLinecap="round"
-                  strokeLinejoin="round"
-                  strokeWidth="2"
-                  d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z"
-                />
-              </svg>
-            </div>
-          </div>
+        {/* Search pill: a front door into the app */}
+        <Link
+          href={route}
+          className="mx-auto mt-10 flex h-14 max-w-xl items-center gap-4 rounded-full border border-line bg-surface px-6 text-left text-ink-soft shadow-g1 transition-shadow hover:shadow-g2"
+        >
+          <Search className="size-5 shrink-0" />
+          <span className="truncate">Ask something like &ldquo;Find my AI notes&rdquo;</span>
+          <Sparkles className="ml-auto size-5 shrink-0 text-brand" />
+        </Link>
 
-          {/* CTA Button */}
-          <div className="flex justify-center items-center">
-            <Link href={route}>
-              <Button size={"lg"} variant="primary" text={"Start Using Pure Note"} />
-            </Link>
-          </div>
+        <div className="mt-8 flex flex-wrap items-center justify-center gap-3">
+          <Link href={route} className={buttonStyles("primary", "lg")}>
+            Start using Pure Note
+          </Link>
+          <Link href="/public/vault" className={buttonStyles("secondary", "lg")}>
+            Browse the Public Vault
+          </Link>
+        </div>
+
+        {/* What you can save */}
+        <div className="mt-12 flex flex-wrap items-center justify-center gap-2">
+          {sources.map((s) => (
+            <span
+              key={s}
+              className="rounded-full border border-line px-4 py-1.5 text-sm text-ink-soft"
+            >
+              {s}
+            </span>
+          ))}
         </div>
       </section>
 
-      {/* Feature Section (just layout idea) */}
-      <section
-        id="features"
-        className="py-20 px-6 bg-[linear-gradient(to_right,_#9ca3af,_#f1f2f4,_#9ca3af)] "
-      >
-        <div className="max-w-6xl mx-auto text-center mb-12">
-          <h3 className="text-4xl font-bold mb-4">Features</h3>
-          <p className="text-primary-600 text-lg max-w-2xl mx-auto">
-            Smart capture, intelligent clustering, AI search, link organization, and more.
-          </p>
-        </div>
-        <div className="grid md:grid-cols-2 lg:grid-cols-3 gap-8">
-          <FeatureCard
-            icon={<CaptureIcon />}
-            title={"Quick Capture"}
-            text={"Save web pages, notes, and thoughts with smart tagging"}
-            onClick={() => {}}
-          />
-          <FeatureCard
-            icon={<SearchIcon />}
-            title={"Smart Search"}
-            text={"Find your content instantly with AI-powered search"}
-            onClick={() => {}}
-          />
-          <FeatureCard
-            icon={<ConnectedIcon />}
-            title={"Connected"}
-            text={"Discover connections between your saved content"}
-            onClick={() => {}}
-          />
+      {/* Features */}
+      <section id="features" className="scroll-mt-20 border-t border-line bg-surface px-6 py-24">
+        <div className="mx-auto max-w-6xl">
+          <div className="mb-12 max-w-2xl">
+            <h2 className="text-3xl font-medium tracking-tight sm:text-4xl">
+              Everything you save, easy to find
+            </h2>
+            <p className="mt-3 text-lg text-ink-soft">
+              Smart capture, AI search and automatic connections between the things you keep.
+            </p>
+          </div>
+
+          <div className="grid gap-5 md:grid-cols-2 lg:grid-cols-3">
+            <FeatureCard
+              icon={<Bookmark />}
+              title="Quick Capture"
+              text="Save web pages, notes and thoughts in a couple of clicks."
+            />
+            <FeatureCard
+              icon={<Search />}
+              title="Smart Search"
+              text="Find your content instantly with AI-powered semantic search."
+            />
+            <FeatureCard
+              icon={<Network />}
+              title="Connected"
+              text="Discover connections between the things you have saved."
+            />
+          </div>
         </div>
       </section>
 
       {/* Footer */}
-      <footer className="bg-primary-900 text-white py-12 mt-10">
-        <div className="max-w-6xl mx-auto px-6 grid grid-cols-1 md:grid-cols-3 gap-8">
-          <div>
-            <h5 className="text-xl font-bold mb-3">Pure Note</h5>
-            <p className="text-primary-300 text-sm">
-              Your AI-powered second brain. Open source and privacy focused.
-            </p>
-          </div>
-          <div>
-            <h6 className="text-lg font-semibold mb-2">Links</h6>
-            <ul className="text-primary-300 text-sm space-y-1">
-              <li>
-                <a href="#features" className="hover:text-white">
-                  Features
-                </a>
-              </li>
-              <li>
-                <a href="#about" className="hover:text-white">
-                  About
-                </a>
-              </li>
-              <li>
-                <a href="#vault" className="hover:text-white">
-                  Vault
-                </a>
-              </li>
-            </ul>
-          </div>
-          <div>
-            <h6 className="text-lg font-semibold mb-2">Resources</h6>
-            <ul className="text-primary-300 text-sm space-y-1">
-              <li>
-                <a href="#" className="hover:text-white">
-                  GitHub
-                </a>
-              </li>
-              <li>
-                <a href="#" className="hover:text-white">
-                  Contact
-                </a>
-              </li>
-              <li>
-                <a href="#" className="hover:text-white">
-                  Docs
-                </a>
-              </li>
-            </ul>
-          </div>
+      <footer className="border-t border-line px-6 py-10">
+        <div className="mx-auto flex max-w-6xl flex-col items-center justify-between gap-4 text-sm text-ink-soft sm:flex-row">
+          <p>&copy; {new Date().getFullYear()} Pure Note. Open source and privacy focused.</p>
+          <nav className="flex gap-6">
+            <a href="#features" className="hover:text-ink">
+              Features
+            </a>
+            <Link href="/public/vault" className="hover:text-ink">
+              Public Vault
+            </Link>
+            <Link href={route} className="hover:text-ink">
+              {token ? "My brain" : "Login"}
+            </Link>
+          </nav>
         </div>
-        <div className="text-center text-primary-400 text-xs mt-8">&copy; 2025 Pure Note</div>
       </footer>
     </main>
   );

@@ -1,8 +1,12 @@
 "use client";
 
+import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
-import { Navbar } from "@/components/layout/Navbar";
+import { Mail } from "lucide-react";
+import { AuthShell, authLink } from "@/components/layout/AuthShell";
+import { Button } from "@/components/ui/Button";
+import { TextField } from "@/components/ui/Field";
 import { setFlow } from "@/lib/flowState";
 
 export default function ForgotPassword() {
@@ -30,26 +34,37 @@ export default function ForgotPassword() {
   };
 
   return (
-    <div>
-      <Navbar />
-      <div className="h-screen pt-40 pb-20 px-6 text-center relative z-10 bg-[linear-gradient(to_right,_#9ca3af,_#f1f2f4,_#9ca3af)]">
-        <div className="flex flex-col justify-center items-center max-w-3xl mx-auto backdrop-blur-2xl bg-white/60 p-10 rounded-3xl shadow-xl border border-primary-200">
-          <h4 className="md:text-5xl font-extrabold leading-tight mb-6">Forgot Password</h4>
-          <input
-            type="email"
-            placeholder="Enter your email address"
-            value={email}
-            onChange={(e) => setEmail(e.target.value)}
-            className="w-80 pl-4 pr-4 py-4 rounded-2xl bg-white/70 border shadow-md focus:ring-2 focus:ring-primary-500 mb-6"
-          />
-          <button
-            onClick={handleForgotPassword}
-            className="w-80 h-[50px] bg-primary-800 text-white font-semibold text-xl hover:bg-primary-900 shadow-lg hover:scale-105 transition-all duration-300 rounded-xl"
-          >
-            Send Reset Code
-          </button>
+    <AuthShell
+      title="Forgot password?"
+      subtitle="Enter your email and we'll send you a reset code"
+      footer={
+        <p>
+          <Link href="/login" className={authLink}>
+            Back to log in
+          </Link>
+        </p>
+      }
+    >
+      <form
+        className="space-y-4"
+        onSubmit={(e) => {
+          e.preventDefault();
+          handleForgotPassword();
+        }}
+      >
+        <TextField
+          type="email"
+          label="Email"
+          icon={<Mail />}
+          placeholder="you@example.com"
+          value={email}
+          onChange={(e) => setEmail(e.target.value)}
+          autoComplete="email"
+        />
+        <div className="pt-2">
+          <Button type="submit" variant="primary" size="lg" fullWidth text="Send reset code" />
         </div>
-      </div>
-    </div>
+      </form>
+    </AuthShell>
   );
 }

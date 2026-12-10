@@ -2,10 +2,10 @@
 
 import { useState, useEffect } from "react";
 import axios from "axios";
-import { CrossIcon } from "../../icons/CrossIcon";
+import { Check, Copy, Globe, Lock } from "lucide-react";
 import { Button } from "../ui/Button";
-import { CopyIcon } from "../../icons/CopyIcon";
-import { CopiedIcon } from "../../icons/CopiedIcon";
+import { Modal } from "../ui/Modal";
+import { TextField } from "../ui/Field";
 import { API_BASE } from "../../lib/config";
 import { SHARE_URL } from "../../lib/config";
 import { getToken } from "../../lib/auth";
@@ -78,66 +78,52 @@ export function CreateShareModal({
   };
 
   return (
-    <div>
-      {open && (
-        <div
-          className="w-screen h-screen bg-slate-500 fixed top-0 left-0 bg-opacity-60 flex justify-center items-center"
-          onClick={onCloseShare}
-        >
-          <div
-            className="flex flex-col justify-between bg-white opacity-100 p-4 rounded-lg shadow-lg"
-            onClick={(e) => e.stopPropagation()}
-          >
-            <div className="flex justify-end">
-              <CrossIcon size="lg" onClick={onCloseShare} />
+    <Modal open={open} onClose={onCloseShare} title="Share your brain">
+      {brainType === "public" && (
+        <div className="space-y-5">
+          <div className="flex items-start gap-3 rounded-2xl bg-brand-tonal p-4 text-sm text-brand-on-tonal">
+            <Globe className="mt-0.5 size-5 shrink-0" />
+            <p>Your brain is public. Anyone with this link can view and search it.</p>
+          </div>
+
+          <div className="flex items-end gap-2">
+            <div className="min-w-0 flex-1">
+              <TextField label="Public link" value={url} readOnly onFocus={(e) => e.currentTarget.select()} />
             </div>
+            <Button
+              startIcon={copiedIcon ? <Check /> : <Copy />}
+              variant="primary"
+              size="lg"
+              onClick={handleCopy}
+              text={copiedIcon ? "Copied" : "Copy"}
+            />
+          </div>
 
-            {brainType === "public" && (
-              <div>
-                <div className="flex justify-center text-lg pb-2">Share Brain</div>
-
-                <div className="flex">
-                  <input className="px-4 pt-2 border rounded m-2" value={url} readOnly />
-                  <div className="flex justify-center p-3">
-                    <Button
-                      startIcon={copiedIcon ? <CopiedIcon size="lg" /> : <CopyIcon size="lg" />}
-                      variant="primary"
-                      size="sm"
-                      onClick={handleCopy}
-                      text={copiedIcon ? "Copied" : "Copy"}
-                    />
-                  </div>
-                </div>
-
-                <div className="flex items-center justify-center">
-                  <Button
-                    variant="primary"
-                    size="sm"
-                    onClick={unShareBrain}
-                    text={"Unshare Brain"}
-                  />
-                </div>
-              </div>
-            )}
-
-            {brainType === "private" && (
-              <div>
-                <div className="flex justify-center pb-3">
-                  <input
-                    className="px-4 pt-2 border rounded m-2"
-                    placeholder="Enter Brain Name"
-                    value={brainName}
-                    onChange={(e) => setBrainName(e.target.value)}
-                  />
-                </div>
-                <div className="flex items-center justify-center">
-                  <Button variant="primary" size="sm" onClick={shareBrain} text={"Share Brain"} />
-                </div>
-              </div>
-            )}
+          <div className="flex justify-end">
+            <Button variant="danger" onClick={unShareBrain} text="Stop sharing" />
           </div>
         </div>
       )}
-    </div>
+
+      {brainType === "private" && (
+        <div className="space-y-5">
+          <div className="flex items-start gap-3 rounded-2xl bg-tonal p-4 text-sm text-ink-soft">
+            <Lock className="mt-0.5 size-5 shrink-0" />
+            <p>Your brain is private. Name it and publish it to the Public Vault to get a link.</p>
+          </div>
+
+          <TextField
+            label="Brain name"
+            placeholder="Enter brain name"
+            value={brainName}
+            onChange={(e) => setBrainName(e.target.value)}
+          />
+
+          <div className="flex justify-end">
+            <Button variant="primary" onClick={shareBrain} text="Share brain" />
+          </div>
+        </div>
+      )}
+    </Modal>
   );
 }
