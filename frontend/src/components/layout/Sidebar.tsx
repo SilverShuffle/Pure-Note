@@ -1,4 +1,6 @@
-import { Link } from "react-router-dom";
+"use client";
+
+import Link from "next/link";
 import { AllContentIcon } from "../../icons/AllContentIcon";
 import { AppLogo } from "../../icons/AppLogo";
 import { InstaIcon } from "../../icons/InstaIcon";
@@ -39,7 +41,7 @@ export function Sidebar({ specificContent, sidebarOpen, setSidebarOpen, isMobile
           <div className="flex items-center justify-between p-4 border-b border-gray-100">
             <div className="flex items-center gap-2">
               <AppLogo />
-              <Link to="/" className="flex-shrink-0">
+              <Link href="/" className="flex-shrink-0">
                 <div className="text-xl font-semibold text-gray-800 whitespace-nowrap">
                   Pure Note
                 </div>

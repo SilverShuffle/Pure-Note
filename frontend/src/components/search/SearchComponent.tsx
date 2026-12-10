@@ -1,3 +1,5 @@
+"use client";
+
 import { useState, useCallback, useRef, useEffect } from "react";
 import debounce from "lodash/debounce";
 import { API_BASE } from "../../lib/config";

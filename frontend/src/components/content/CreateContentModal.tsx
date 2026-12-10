@@ -1,3 +1,5 @@
+"use client";
+
 import { useState } from "react";
 import { CrossIcon } from "../../icons/CrossIcon";
 import { Button } from "../ui/Button";

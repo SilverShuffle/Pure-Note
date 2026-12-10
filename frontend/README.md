@@ -1,54 +1,41 @@
-# React + TypeScript + Vite
+# Pure Note – frontend (Next.js)
 
-This template provides a minimal setup to get React working in Vite with HMR and some ESLint rules.
+Next.js (App Router) + React 19 + Tailwind 3. Talks to the Express API in `../backend`.
 
-Currently, two official plugins are available:
+## Develop
 
-- [@vitejs/plugin-react](https://github.com/vitejs/vite-plugin-react/blob/main/packages/plugin-react) uses [Babel](https://babeljs.io/) for Fast Refresh
-- [@vitejs/plugin-react-swc](https://github.com/vitejs/vite-plugin-react/blob/main/packages/plugin-react-swc) uses [SWC](https://swc.rs/) for Fast Refresh
-
-## Expanding the ESLint configuration
-
-If you are developing a production application, we recommend updating the configuration to enable type-aware lint rules:
-
-```js
-export default tseslint.config({
-  extends: [
-    // Remove ...tseslint.configs.recommended and replace with this
-    ...tseslint.configs.recommendedTypeChecked,
-    // Alternatively, use this for stricter rules
-    ...tseslint.configs.strictTypeChecked,
-    // Optionally, add this for stylistic rules
-    ...tseslint.configs.stylisticTypeChecked,
-  ],
-  languageOptions: {
-    // other options...
-    parserOptions: {
-      project: ['./tsconfig.node.json', './tsconfig.app.json'],
-      tsconfigRootDir: import.meta.dirname,
-    },
-  },
-})
+```bash
+cp .env.example .env.local     # set NEXT_PUBLIC_API_BASE / NEXT_PUBLIC_SHARE_URL
+npm run dev                    # http://localhost:5173  (port kept so CORS_ORIGIN / share links don't change)
 ```
 
-You can also install [eslint-plugin-react-x](https://github.com/Rel1cx/eslint-react/tree/main/packages/plugins/eslint-plugin-react-x) and [eslint-plugin-react-dom](https://github.com/Rel1cx/eslint-react/tree/main/packages/plugins/eslint-plugin-react-dom) for React-specific lint rules:
+From the repo root `npm run dev` starts backend (3000) and frontend (5173) together.
 
-```js
-// eslint.config.js
-import reactX from 'eslint-plugin-react-x'
-import reactDom from 'eslint-plugin-react-dom'
+## Scripts
 
-export default tseslint.config({
-  plugins: {
-    // Add the react-x and react-dom plugins
-    'react-x': reactX,
-    'react-dom': reactDom,
-  },
-  rules: {
-    // other rules...
-    // Enable its recommended typescript rules
-    ...reactX.configs['recommended-typescript'].rules,
-    ...reactDom.configs.recommended.rules,
-  },
-})
+| Script              | What it does                                 |
+| ------------------- | -------------------------------------------- |
+| `npm run dev`       | Next dev server on :5173                     |
+| `npm run build`     | Production build (`.next/standalone` output) |
+| `npm run start`     | Serve the production build on :5173          |
+| `npm run lint`      | ESLint (`eslint-config-next`)                |
+| `npm run typecheck` | `tsc --noEmit`                               |
+
+## Layout
+
 ```
+src/app/            routes (App Router) – folder name = URL
+  page.tsx            /
+  login, signup, otp, forgotPass, reset-password, userPage, public/vault
+  brain/[hash]        /brain/:hash   (server page -> components/board/PublicBoard)
+  layout.tsx          root layout (replaces index.html + main.tsx + App.tsx)
+src/components/     UI building blocks (content, home, layout, search, ui, board)
+src/lib/            auth (token storage), config (env), validation, flowState
+src/icons/          SVG icon components
+```
+
+## Things to know
+
+- All pages are client components: the JWT lives in `localStorage` (`src/lib/auth.ts`), which only exists in the browser.
+- Next has no router `state`. Multi-step flows (signup → otp, forgot-password → otp → reset-password) pass data through `src/lib/flowState.ts` (sessionStorage). The Public Vault passes the board name as `?name=`.
+- `NEXT_PUBLIC_*` variables are inlined at **build** time (Docker build args).

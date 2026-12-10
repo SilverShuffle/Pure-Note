@@ -1,3 +1,5 @@
+"use client";
+
 import React, { useState } from "react";
 import { Search, Loader2, Sparkles, Settings } from "lucide-react";
 import { Button } from "../ui/Button";
