@@ -1,4 +1,5 @@
 import { Router } from "express";
+import { aiRouter } from "./ai.routes";
 import { authRouter } from "./auth.routes";
 import { brainRouter } from "./brain.routes";
 import { contentRouter } from "./content.routes";
@@ -11,3 +12,4 @@ apiRouter.use(authRouter);
 apiRouter.use(contentRouter);
 apiRouter.use(searchRouter);
 apiRouter.use("/brain", brainRouter);
+apiRouter.use("/ai", aiRouter);

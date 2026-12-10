@@ -23,4 +23,9 @@ export const env = {
     pass: required("SMTP_PASS"),
     fromEmail: required("FROM_EMAIL"),
   },
+  groq: {
+    apiKey: process.env.GROQ_API_KEY ?? "",
+    model: process.env.GROQ_MODEL ?? "llama-3.3-70b-versatile",
+  },
+  
 } as const;

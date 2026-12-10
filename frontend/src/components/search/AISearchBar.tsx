@@ -24,168 +24,44 @@ const AISearchBar: React.FC<AISearchBarProps> = ({ hash }) => {
   const [isGeneratingAI, setIsGeneratingAI] = useState(false);
   const [showSearchBar, setShowSearchBar] = useState(false);
   const token = getToken();
-  // Default API key (you should replace this with your own default key)
-  const DEFAULT_API_KEY = import.meta.env.VITE_GEMINI_APIKEY;
 
   const [apiKey, setApiKey] = useState("");
   const [useCustomKey, setUseCustomKey] = useState(false);
   const [showApiKeyInput, setShowApiKeyInput] = useState(false);
   const [showResults, setShowResults] = useState(false);
 
-  // Gemini API configuration - Updated for 2025
-  const GEMINI_API_URL =
-    "https://generativelanguage.googleapis.com/v1beta/models/gemini-1.5-flash:generateContent";
-
   const handleSearch = async () => {
     if (!searchQuery.trim()) return;
-
     setIsSearching(true);
+    setIsGeneratingAI(true);
     setSearchResults([]);
     setAiResponse("");
     setShowResults(true);
 
     try {
-      let queryUrl;
-      if (hash && hash.trim() !== "") {
-        queryUrl = `${API_BASE}/search?q=${encodeURIComponent(searchQuery)}&hash=${hash}&limit=10`;
-      } else {
-        queryUrl = `${API_BASE}/search?q=${encodeURIComponent(searchQuery)}&limit=10`;
-      }
-      const response = await fetch(queryUrl, {
-        headers: {
-          Authorization: token || "",
-        },
+      const headers: Record<string, string> = {
+        "Content-Type": "application/json",
+        Authorization: token || "",
+      };
+      if (useCustomKey && apiKey.trim()) headers["X-Groq-Api-Key"] = apiKey.trim();
+
+      const res = await fetch(`${API_BASE}/ai/ask`, {
+        method: "POST",
+        headers,
+        body: JSON.stringify({ query: searchQuery, ...(hash?.trim() ? { hash } : {}) }),
       });
-      // const response = await fetch(`${API_BASE}/search?q=${encodeURIComponent(searchQuery)}&limit=3`);
-      const results = await response.json();
+      const data = await res.json();
 
-      if (response.ok) {
-        setSearchResults(results);
-
-        // Always try to generate AI response if we have results
-        if (results.length > 0) {
-          await generateAIResponse(results);
-        } else {
-          setAiResponse("No relevant content found in your library for this query.");
-        }
-      } else {
-        console.error("Search failed:", results.error);
-        setAiResponse("Search failed. Please try again.");
+      if (!res.ok) {
+        setAiResponse(data.message ?? "Something went wrong. Please try again.");
+        return;
       }
-    } catch (error) {
-      console.error("Search error:", error);
-      setAiResponse(
-        "Network error occurred during search. Please check your connection and try again.",
-      );
+      setSearchResults(data.results);
+      setAiResponse(data.answer);
+    } catch {
+      setAiResponse("Network error. Check your connection and try again.");
     } finally {
       setIsSearching(false);
-    }
-  };
-
-  const generateAIResponse = async (results: SearchResult[]) => {
-    // Determine which API key to use
-    const keyToUse = useCustomKey && apiKey ? apiKey : DEFAULT_API_KEY;
-
-    // Check if we have a valid API key
-    if (!keyToUse || keyToUse.trim() === "" || keyToUse === "undefined") {
-      setAiResponse(
-        "Please configure a valid API key to get AI responses. Click the settings button to add your Gemini API key.",
-      );
-      return;
-    }
-
-    setIsGeneratingAI(true);
-
-    try {
-      const contentContext = results
-        .map(
-          (result, index) =>
-            `${index + 1}. Title: ${result.title}\n   Description: ${result.description}\n   Type: ${result.type || "Content"}`,
-        )
-        .join("\n\n");
-
-      const prompt = `Based on the user's search query: "${searchQuery}"
-
-Here are the top relevant contents from their library:
-
-${contentContext}
-
-Please provide a helpful and comprehensive response that:
-1. Addresses the user's query directly
-2. References the relevant content from their library
-3. Provides actionable insights or answers
-4. Keep the response engaging and well-formatted
-5. Use proper markdown formatting with headers and bullet points where appropriate
-6. Avoid unnecessary asterisks or special characters that might display incorrectly
-
-User Query: ${searchQuery}`;
-
-      const requestBody = {
-        contents: [
-          {
-            parts: [
-              {
-                text: prompt,
-              },
-            ],
-          },
-        ],
-        generationConfig: {
-          temperature: 0.7,
-          topK: 40,
-          topP: 0.95,
-          maxOutputTokens: 1024,
-        },
-      };
-
-      const response = await fetch(`${GEMINI_API_URL}?key=${keyToUse}`, {
-        method: "POST",
-        headers: {
-          "Content-Type": "application/json",
-        },
-        body: JSON.stringify(requestBody),
-      });
-
-      const data = await response.json();
-
-      if (response.ok) {
-        if (data.candidates && data.candidates[0] && data.candidates[0].content) {
-          let responseText = data.candidates[0].content.parts[0].text;
-
-          // Clean up the response text
-          responseText = responseText
-            .replace(/\*\*\*/g, "") // Remove triple asterisks
-            .replace(/\*\*([^*]+)\*\*/g, "$1") // Convert **text** to just text for now
-            .replace(/\*([^*]+)\*/g, "$1") // Convert *text* to just text for now
-            .trim();
-
-          setAiResponse(responseText);
-        } else {
-          console.error("Unexpected response structure:", data);
-          setAiResponse("Received an unexpected response from the AI service. Please try again.");
-        }
-      } else {
-        console.error("API Error:", response.status, data);
-        if (response.status === 400) {
-          setAiResponse("Invalid API request. Please check your API key and try again.");
-        } else if (response.status === 403) {
-          setAiResponse(
-            "API access denied. Please check your API key permissions or try creating a new key.",
-          );
-        } else if (response.status === 429) {
-          setAiResponse("Rate limit exceeded. Please wait a moment and try again.");
-        } else {
-          setAiResponse(
-            `API Error (${response.status}): ${data.error?.message || "Unknown error occurred"}`,
-          );
-        }
-      }
-    } catch (error) {
-      console.error("AI generation error:", error);
-      setAiResponse(
-        "Network error occurred while generating AI response. Please check your connection and try again.",
-      );
-    } finally {
       setIsGeneratingAI(false);
     }
   };
@@ -303,7 +179,7 @@ User Query: ${searchQuery}`;
                   onChange={() => setUseCustomKey(false)}
                   className="form-radio text-purple-600"
                 />
-                <span className="ml-2 text-sm text-gray-700">Use default API key</span>
+                <span className="ml-2 text-sm text-gray-700">Use default (server) key</span>
               </label>
             </div>
 
@@ -326,7 +202,7 @@ User Query: ${searchQuery}`;
             <div className="mb-3">
               <input
                 type="password"
-                placeholder="Enter your Gemini API key (AIza...)"
+                placeholder="Enter your Groq API key (gsk_...)"
                 value={apiKey}
                 onChange={(e) => setApiKey(e.target.value)}
                 className="w-full px-3 py-2 border border-gray-300 rounded-md focus:outline-none focus:ring-2 focus:ring-purple-500 text-sm"
@@ -334,31 +210,28 @@ User Query: ${searchQuery}`;
               <p className="text-xs text-gray-500 mt-1">
                 Get your API key from{" "}
                 <a
-                  href="https://ai.google.dev"
+                  href="https://console.groq.com/keys"
                   target="_blank"
                   rel="noopener noreferrer"
                   className="text-purple-600 hover:underline"
                 >
-                  Google AI Studio
+                  Groq Console
                 </a>
               </p>
             </div>
           )}
 
           {/* Status indicator */}
+          {/* Status indicator */}
           <div className="text-xs text-gray-600">
             {useCustomKey ? (
               apiKey ? (
-                <span className="text-green-600">✓ Custom API key configured</span>
+                <span className="text-green-600">✓ Custom Groq key will be used</span>
               ) : (
-                <span className="text-orange-600">⚠ Please enter your API key</span>
+                <span className="text-orange-600">⚠ No key entered, server key will be used</span>
               )
-            ) : DEFAULT_API_KEY &&
-              DEFAULT_API_KEY.trim() !== "" &&
-              DEFAULT_API_KEY !== "undefined" ? (
-              <span className="text-green-600">✓ Default API key active</span>
             ) : (
-              <span className="text-orange-600">⚠ Default API key not configured</span>
+              <span className="text-green-600">✓ Using server key</span>
             )}
           </div>
         </div>
