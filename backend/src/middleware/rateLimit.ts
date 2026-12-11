@@ -1,0 +1,17 @@
+import { rateLimit } from "express-rate-limit";
+
+const base = { windowMs: 60_000, standardHeaders: true, legacyHeaders: false } as const;
+
+/** Credential / OTP / OAuth / passkey endpoints: brute-force protection per IP. */
+export const authLimiter = rateLimit({
+  ...base,
+  limit: 20,
+  message: { message: "Too many attempts, try again shortly" },
+});
+
+/** Link previews: a board can fire one request per card, so this is generous but still bounded per IP. */
+export const previewLimiter = rateLimit({
+  ...base,
+  limit: 240,
+  message: { message: "Too many preview requests, try again shortly" },
+});

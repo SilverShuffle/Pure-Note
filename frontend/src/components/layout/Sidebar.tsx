@@ -1,15 +1,10 @@
 "use client";
 
 import Link from "next/link";
-import { LogOut, X } from "lucide-react";
+import { LogOut, ShieldCheck, X } from "lucide-react";
 import { AllContentIcon } from "../../icons/AllContentIcon";
 import { AppLogo } from "../../icons/AppLogo";
-import { InstaIcon } from "../../icons/InstaIcon";
-import { LinkIcon } from "../../icons/LinkIcon";
-import { MusicIcon } from "../../icons/MusicIcon";
-import { NotesIcon } from "../../icons/NotesIcon";
-import { TwitterIcon } from "../../icons/TwitterIcon";
-import { YoutubeIcon } from "../../icons/YoutubeIcon";
+import { CONTENT_TYPES } from "@/lib/contentTypes";
 import { clearToken } from "../../lib/auth";
 import { cn } from "../../lib/cn";
 
@@ -38,12 +33,7 @@ export function Sidebar({
 }: SidebarProps) {
   const options: Array<{ title: string; icon: React.ReactElement }> = [
     { title: "All Content", icon: <AllContentIcon size="md" /> },
-    { title: "Notes", icon: <NotesIcon size="md" /> },
-    { title: "Twitter", icon: <TwitterIcon size="md" /> },
-    { title: "Instagram", icon: <InstaIcon size="md" /> },
-    { title: "Youtube", icon: <YoutubeIcon size="md" /> },
-    { title: "Music", icon: <MusicIcon size="md" /> },
-    { title: "Link", icon: <LinkIcon size="md" /> },
+    ...CONTENT_TYPES.map((t) => ({ title: t.type, icon: t.icon })),
   ];
 
   return (
@@ -92,6 +82,13 @@ export function Sidebar({
         </nav>
 
         <div className="border-t border-line pt-3">
+          <Link
+            href="/account"
+            className="flex h-11 w-full items-center gap-4 rounded-full px-4 text-sm font-medium text-ink-soft transition-colors hover:bg-tonal hover:text-ink"
+          >
+            <ShieldCheck className="size-5" />
+            Account &amp; security
+          </Link>
           <button
             type="button"
             onClick={() => {

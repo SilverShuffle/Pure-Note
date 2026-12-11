@@ -5,12 +5,6 @@ import axios from "axios";
 import { Globe } from "lucide-react";
 
 import { Card } from "@/components/ui/Card";
-import { NotesIcon } from "@/icons/NotesIcon";
-import { TwitterIcon } from "@/icons/TwitterIcon";
-import { YoutubeIcon } from "@/icons/YoutubeIcon";
-import { InstaIcon } from "@/icons/InstaIcon";
-import { LinkIcon } from "@/icons/LinkIcon";
-import { MusicIcon } from "@/icons/MusicIcon";
 import { BoardLayout, ContentGrid, EmptyState } from "@/components/board/BoardLayout";
 import { API_BASE } from "@/lib/config";
 
@@ -99,23 +93,6 @@ export default function PublicBoard({ hash, initialName }: { hash: string; initi
 
   const displayContent = getDisplayContent();
 
-  const getIcon = (type: string) => {
-    switch (type) {
-      case "Youtube":
-        return <YoutubeIcon size="md" />;
-      case "Twitter":
-        return <TwitterIcon size="md" />;
-      case "Instagram":
-        return <InstaIcon size="md" />;
-      case "Notes":
-        return <NotesIcon size="md" />;
-      case "Link":
-        return <LinkIcon size="md" />;
-      case "Music":
-        return <MusicIcon size="md" />;
-    }
-  };
-
   return (
     <BoardLayout
       selected={selectedType}
@@ -156,20 +133,10 @@ export default function PublicBoard({ hash, initialName }: { hash: string; initi
         />
       ) : (
         <ContentGrid>
-          {displayContent.map(
-            (item: any) =>
-              item.link && (
-                <Card
-                  key={item._id.toString()}
-                  startIcon={getIcon(item.type)}
-                  title={item.title}
-                  type={item.type}
-                  link={item.link}
-                  description={item.description}
-                  // No delete functionality for public board
-                />
-              ),
-          )}
+          {displayContent.map((item: any) => (
+            // Read-only: no onEdit / onDelete on the public board
+            <Card key={item._id.toString()} item={item} />
+          ))}
         </ContentGrid>
       )}
     </BoardLayout>

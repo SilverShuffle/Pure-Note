@@ -5,6 +5,7 @@ import { useRouter } from "next/navigation";
 import axios from "axios";
 import { useState, useEffect } from "react";
 import { Eye, EyeOff, Lock, Mail, User } from "lucide-react";
+import { SocialAuth } from "@/components/auth/SocialAuth";
 import { AuthShell, authLink } from "@/components/layout/AuthShell";
 import { Button } from "@/components/ui/Button";
 import { TextField, iconButtonClass } from "@/components/ui/Field";
@@ -202,6 +203,8 @@ export default function SignUp() {
           />
         </div>
       </form>
+      {/* Google/GitHub create the account directly (their email is already verified); passkeys need an account first. */}
+      <SocialAuth showPasskey={false} />
     </AuthShell>
   );
 }

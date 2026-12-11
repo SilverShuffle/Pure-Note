@@ -7,4 +7,5 @@ export const contentRouter = Router();
 
 contentRouter.post("/content", auth, h(ctrl.createContent));
 contentRouter.get("/contents", auth, h(ctrl.listContents));
+contentRouter.put("/content/:id", auth, h(ctrl.updateContent));
 contentRouter.delete("/deleteContent", auth, h(ctrl.deleteContent));

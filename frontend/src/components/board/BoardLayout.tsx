@@ -118,13 +118,7 @@ export function BoardLayout({
   );
 }
 
-export function ContentGrid({ children }: { children: ReactNode }) {
-  return (
-    <div className="grid grid-cols-1 items-start gap-4 sm:grid-cols-2 sm:gap-5 lg:grid-cols-3 xl:grid-cols-4 2xl:grid-cols-5">
-      {children}
-    </div>
-  );
-}
+export { ContentGrid } from "./ContentGrid";
 
 export function EmptyState({ title, subtitle }: { title: string; subtitle: string }) {
   return (

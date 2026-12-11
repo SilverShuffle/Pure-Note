@@ -1,168 +1,82 @@
 "use client";
 
-import { useEffect } from "react";
-import { ExternalLink, Trash2 } from "lucide-react";
-import { useTheme } from "@/components/theme/ThemeProvider";
-
-declare global {
-  interface Window {
-    instgrm?: any;
-  }
-}
+import { useState } from "react";
+import { Pencil, Trash2 } from "lucide-react";
+import { ContentPreview } from "@/components/content/ContentPreview";
+import { ContentViewer } from "@/components/content/ContentViewer";
+import { type ContentItem, getContentType } from "@/lib/contentTypes";
+import { hostname, isHttpUrl } from "@/lib/embedUrls";
 
 interface CardProps {
-  startIcon: any;
-  title: string;
-  type: "Youtube" | "Twitter" | "Instagram" | "Notes" | "Link" | "Music";
-  link: string;
-  description?: string;
-  onClickDelete?: () => void;
+  item: ContentItem;
+  onEdit?: (item: ContentItem) => void;
+  onDelete?: (item: ContentItem) => void;
 }
 
-const isHttpUrl = (value: string) => /^https?:\/\//i.test(value);
+const actionBtn =
+  "inline-flex size-8 items-center justify-center rounded-full text-ink-soft transition-colors hover:bg-tonal hover:text-ink";
 
-const hostname = (value: string) => {
-  try {
-    return new URL(value).hostname.replace(/^www\./, "");
-  } catch {
-    return value;
-  }
-};
+const shortDate = (iso?: string) =>
+  iso ? new Date(iso).toLocaleDateString(undefined, { month: "short", day: "numeric" }) : null;
 
-export const Card = (props: CardProps) => {
-  const { theme } = useTheme();
+export function Card({ item, onEdit, onDelete }: CardProps) {
+  const [viewing, setViewing] = useState(false);
+  const def = getContentType(item.type);
+  const link = isHttpUrl(item.link) ? item.link : undefined;
 
-  const getYoutubeEmbedUrl = (url: string) => {
-    try {
-      const urlObj = new URL(url);
-      let videoId = "";
+  // Plain links go straight to the site; everything else opens the in-app viewer.
+  const open = () => (def.type === "Link" && link ? window.open(link, "_blank", "noopener,noreferrer") : setViewing(true));
 
-      if (urlObj.hostname === "youtu.be") {
-        videoId = urlObj.pathname.slice(1);
-      } else if (urlObj.hostname === "www.youtube.com" || urlObj.hostname === "youtube.com") {
-        videoId = urlObj.searchParams.get("v") || "";
-      }
-
-      return videoId ? `https://www.youtube.com/embed/${videoId}` : url;
-    } catch {
-      return url;
-    }
-  };
-
-  useEffect(() => {
-    if (props.type === "Instagram") {
-      const scriptId = "instagram-embed";
-      if (!document.getElementById(scriptId)) {
-        const script = document.createElement("script");
-        script.id = scriptId;
-        script.src = "https://www.instagram.com/embed.js";
-        script.async = true;
-        document.body.appendChild(script);
-      } else {
-        window?.instgrm?.Embeds?.process?.();
-      }
-    }
-  }, [props.type, props.link]);
-
-  const isEmbed = props.type === "Youtube" || props.type === "Twitter" || props.type === "Instagram";
-  const canOpen = isHttpUrl(props.link);
+  const meta = [def.type === "Link" && link ? hostname(link) : null, shortDate(item.createdAt)].filter(Boolean);
 
   return (
-    <article className="flex w-full flex-col overflow-hidden rounded-2xl border border-line bg-surface transition-shadow duration-200 hover:shadow-g1">
-      {/* Header */}
-      <div className="flex items-center gap-3 px-4 py-3">
-        <span className="flex size-8 shrink-0 items-center justify-center rounded-full bg-brand-tonal text-brand-on-tonal [&>svg]:size-4">
-          {props.startIcon}
-        </span>
-        <h3 className="min-w-0 flex-1 truncate text-[15px] font-medium text-ink" title={props.title}>
-          {props.title}
-        </h3>
+    <article className="group flex min-w-0 flex-col overflow-hidden rounded-2xl border border-line bg-surface transition-all duration-200 hover:-translate-y-0.5 hover:shadow-g2">
+      <button type="button" onClick={open} className="block w-full text-left" aria-label={`Open ${item.title}`}>
+        <ContentPreview item={item} def={def} />
+      </button>
 
-        <div className="-mr-1 flex shrink-0 items-center">
-          {canOpen && (
-            <a
-              href={props.link}
-              target="_blank"
-              rel="noopener noreferrer"
-              aria-label="Open original"
-              title="Open original"
-              className="inline-flex size-8 items-center justify-center rounded-full text-ink-soft transition-colors hover:bg-tonal hover:text-ink"
-            >
-              <ExternalLink className="size-4" />
-            </a>
-          )}
-          {props.onClickDelete && (
-            <button
-              type="button"
-              onClick={props.onClickDelete}
-              aria-label="Delete"
-              title="Delete"
-              className="inline-flex size-8 items-center justify-center rounded-full text-ink-soft transition-colors hover:bg-danger-tonal hover:text-danger"
-            >
-              <Trash2 className="size-4" />
-            </button>
-          )}
+      <div className="flex items-start gap-2 px-4 pb-3 pt-3">
+        <div className="min-w-0 flex-1">
+          <h3 className="line-clamp-2 text-[15px] font-medium leading-snug text-ink" title={item.title}>
+            {item.title}
+          </h3>
+          <div className="mt-1.5 flex items-center gap-2 text-xs text-ink-soft">
+            <span className="inline-flex items-center gap-1.5">
+              <span className="size-2 rounded-full" style={{ background: def.accent }} />
+              {def.label}
+            </span>
+            {meta.map((m) => (
+              <span key={m} className="truncate before:mr-2 before:content-['·']">
+                {m}
+              </span>
+            ))}
+          </div>
         </div>
+
+        {/* Actions: revealed on hover/focus with a mouse, always visible on touch screens */}
+        {(onEdit || onDelete) && (
+          <div className="-mr-2 flex shrink-0 opacity-0 transition-opacity focus-within:opacity-100 group-hover:opacity-100 [@media(hover:none)]:opacity-100">
+            {onEdit && (
+              <button type="button" onClick={() => onEdit(item)} aria-label="Edit" title="Edit" className={actionBtn}>
+                <Pencil className="size-4" />
+              </button>
+            )}
+            {onDelete && (
+              <button
+                type="button"
+                onClick={() => onDelete(item)}
+                aria-label="Delete"
+                title="Delete"
+                className={`${actionBtn} hover:bg-danger-tonal hover:text-danger`}
+              >
+                <Trash2 className="size-4" />
+              </button>
+            )}
+          </div>
+        )}
       </div>
 
-      {/* Embeds */}
-      {props.type === "Youtube" && (
-        <div className="aspect-video w-full bg-tonal">
-          <iframe
-            className="h-full w-full"
-            src={getYoutubeEmbedUrl(props.link)}
-            allowFullScreen
-            title={props.title}
-            loading="lazy"
-          />
-        </div>
-      )}
-
-      {props.type === "Twitter" && (
-        <div className="px-4 pb-4">
-          <blockquote key={theme} className="twitter-tweet" data-width="100%" data-theme={theme}>
-            <a href={props.link}></a>
-          </blockquote>
-        </div>
-      )}
-
-      {props.type === "Instagram" && (
-        <div className="w-full overflow-hidden px-4 pb-4">
-          <blockquote
-            className="instagram-media"
-            data-instgrm-permalink={props.link.split("?")[0]}
-            data-instgrm-version="14"
-            style={{
-              background: "#FFF",
-              border: 0,
-              margin: 0,
-              width: "100%",
-              maxWidth: "100%",
-            }}
-          />
-        </div>
-      )}
-
-      {/* Notes, links and music have nothing to embed: show what we know about them */}
-      {!isEmbed && (props.description || canOpen) && (
-        <div className="space-y-2 px-4 pb-4">
-          {props.description && (
-            <p className="line-clamp-4 whitespace-pre-wrap text-sm leading-relaxed text-ink-soft">
-              {props.description}
-            </p>
-          )}
-          {canOpen && (
-            <a
-              href={props.link}
-              target="_blank"
-              rel="noopener noreferrer"
-              className="inline-flex max-w-full items-center rounded-full bg-tonal px-3 py-1 text-xs text-ink-soft transition-colors hover:text-ink"
-            >
-              <span className="truncate">{hostname(props.link)}</span>
-            </a>
-          )}
-        </div>
-      )}
+      {viewing && <ContentViewer item={item} def={def} onClose={() => setViewing(false)} />}
     </article>
   );
-};
+}

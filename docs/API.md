@@ -18,6 +18,26 @@ Errors look like `{ "message": "..." }`.
 
 Status codes: `400` bad input · `403` wrong credentials / missing verification · `404` unknown user · `409` duplicate user.
 
+### Google, GitHub and passkeys
+
+All paths are under `/api/v1/auth`. "Auth" means the usual `Authorization: <jwt>` header.
+
+| Method | Path                                   | Auth | Notes                                                                                |
+| ------ | -------------------------------------- | ---- | ------------------------------------------------------------------------------------ |
+| GET    | `/providers`                           | no   | `{ google, github, passkey }` booleans: which methods are enabled                    |
+| GET    | `/google`, `/github`                   | no   | Browser redirect to the provider. `?link=<ticket>` connects to a logged-in account   |
+| GET    | `/google/callback`, `/github/callback` | no   | Provider redirect target; ends with a redirect to `FRONTEND_URL/auth/callback?code=` |
+| POST   | `/exchange`                            | no   | `{ code }` (one-time, 60s) -> `{ token }`                                            |
+| GET    | `/methods`                             | yes  | Password / linked providers / passkeys of the current user                           |
+| POST   | `/link-ticket`                         | yes  | `{ ticket }` used as `?link=` to start "connect account"                             |
+| DELETE | `/identities/:provider`                | yes  | Unlink `google` or `github` (refused if it is the last sign-in method)               |
+| POST   | `/passkey/register/options`            | yes  | WebAuthn creation options                                                            |
+| POST   | `/passkey/register/verify`             | yes  | `{ response, name? }`                                                                |
+| POST   | `/passkey/login/options`               | no   | `{ options, challengeId }`                                                           |
+| POST   | `/passkey/login/verify`                | no   | `{ challengeId, response }` -> `{ token }`                                           |
+| PATCH  | `/passkeys/:id`                        | yes  | `{ name }`                                                                           |
+| DELETE | `/passkeys/:id`                        | yes  | Remove a passkey (refused if it is the last sign-in method)                          |
+
 ## Content (private)
 
 | Method | Path             | Body / Query                         | Response               |

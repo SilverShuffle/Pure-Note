@@ -2,19 +2,27 @@
 
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import axios from "axios";
 import { Lock, User } from "lucide-react";
+import { SocialAuth } from "@/components/auth/SocialAuth";
 import { AuthShell, authLink } from "@/components/layout/AuthShell";
 import { Button } from "@/components/ui/Button";
 import { TextField } from "@/components/ui/Field";
 import { API_BASE } from "@/lib/config";
 import { setToken } from "@/lib/auth";
+import { authErrorMessage } from "@/lib/authErrors";
 
 export default function Login() {
   const [credential, setCredential] = useState("");
   const [password, setPassword] = useState("");
+  const [notice, setNotice] = useState("");
   const router = useRouter();
+
+  // The backend sends users back here with ?error=<code> when Google/GitHub sign-in fails.
+  useEffect(() => {
+    setNotice(authErrorMessage(new URLSearchParams(window.location.search).get("error")));
+  }, []);
 
   async function handleClick() {
     try {
@@ -60,6 +68,14 @@ export default function Login() {
         </>
       }
     >
+      {notice && (
+        <p
+          role="alert"
+          className="mb-4 rounded-xl border border-line px-4 py-3 text-sm text-danger"
+        >
+          {notice}
+        </p>
+      )}
       <form
         className="space-y-4"
         onSubmit={(e) => {
@@ -87,6 +103,7 @@ export default function Login() {
           <Button type="submit" variant="primary" size="lg" fullWidth text="Log in" />
         </div>
       </form>
+      <SocialAuth />
     </AuthShell>
   );
 }

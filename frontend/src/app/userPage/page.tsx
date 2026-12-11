@@ -1,25 +1,24 @@
 "use client";
 
-import { useState, useEffect } from "react";
+import { useEffect, useState } from "react";
 import axios from "axios";
 import { Plus, Share2 } from "lucide-react";
 
 import { Button } from "@/components/ui/Button";
 import { Card } from "@/components/ui/Card";
-import { NotesIcon } from "@/icons/NotesIcon";
-import { TwitterIcon } from "@/icons/TwitterIcon";
-import { YoutubeIcon } from "@/icons/YoutubeIcon";
 import { CreateContentModal } from "@/components/content/CreateContentModal";
 import { CreateShareModal } from "@/components/content/CreateShareModal";
 import { BoardLayout, ContentGrid, EmptyState } from "@/components/board/BoardLayout";
-import { InstaIcon } from "@/icons/InstaIcon";
-import { LinkIcon } from "@/icons/LinkIcon";
-import { MusicIcon } from "@/icons/MusicIcon";
+import { UserChip } from "@/components/layout/UserChip";
 import { API_BASE } from "@/lib/config";
 import { getToken } from "@/lib/auth";
+import type { ContentItem } from "@/lib/contentTypes";
+
+// Modal state: closed, creating, or editing a specific item.
+type Editor = { mode: "closed" } | { mode: "create" } | { mode: "edit"; item: ContentItem };
 
 function UserBoard() {
-  const [openAddContent, setOpenAddContent] = useState(false);
+  const [editor, setEditor] = useState<Editor>({ mode: "closed" });
   const [shareContentType, setShareContentType] = useState<"public" | "private">("private");
   const [openShareContent, setOpenShareContent] = useState(false);
   const [contentList, setContentList] = useState<ContentItem[]>([]);
@@ -27,37 +26,20 @@ function UserBoard() {
   const [shareContentHash, setShareContentHash] = useState("");
   const [sidebarOpen, setSidebarOpen] = useState(true);
   const [isMobile, setIsMobile] = useState(false);
-  const [searchResults, setSearchResults] = useState([]);
+  const [searchResults, setSearchResults] = useState<ContentItem[]>([]);
   const [isSearchActive, setIsSearchActive] = useState(false);
   const token = getToken();
 
-  // Check if screen is mobile size
   useEffect(() => {
-    const checkScreenSize = () => {
+    const check = () => {
       const mobile = window.innerWidth < 768;
       setIsMobile(mobile);
-      // Auto-hide sidebar on mobile
-      if (mobile && sidebarOpen) {
-        setSidebarOpen(false);
-      }
-      // Auto-show sidebar on desktop if it was hidden due to mobile
-      if (!mobile && !sidebarOpen) {
-        setSidebarOpen(true);
-      }
+      setSidebarOpen(!mobile);
     };
-
-    checkScreenSize();
-    window.addEventListener("resize", checkScreenSize);
-    return () => window.removeEventListener("resize", checkScreenSize);
+    check();
+    window.addEventListener("resize", check);
+    return () => window.removeEventListener("resize", check);
   }, []);
-
-  interface ContentItem {
-    _id: string;
-    title: string;
-    type: "Youtube" | "Twitter" | "Instagram" | "Notes" | "Link" | "Music";
-    link: string;
-    description?: string;
-  }
 
   const fetchContent = async () => {
     try {
@@ -70,111 +52,66 @@ function UserBoard() {
     }
   };
 
-  const checkPublicPrivate = async () => {
-    try {
-      const { data } = await axios.get<{ type: "public" | "private"; hash: string }>(
-        `${API_BASE}/brain/public_OR_private`,
-        {
-          headers: { Authorization: token },
-        },
-      );
-      setOpenShareContent(true);
-      setShareContentType(data.type);
-      setShareContentHash(data.hash);
-    } catch (e) {
-      alert("Error fetching Public or Private");
-    }
-  };
-
   useEffect(() => {
     fetchContent();
   }, []);
 
-  const deleteContent = async (id: string) => {
+  const checkPublicPrivate = async () => {
+    try {
+      const { data } = await axios.get<{ type: "public" | "private"; hash: string }>(
+        `${API_BASE}/brain/public_OR_private`,
+        { headers: { Authorization: token } },
+      );
+      setOpenShareContent(true);
+      setShareContentType(data.type);
+      setShareContentHash(data.hash);
+    } catch {
+      alert("Error fetching Public or Private");
+    }
+  };
+
+  const deleteContent = async (item: ContentItem) => {
+    if (!confirm(`Delete "${item.title}"?`)) return;
     try {
       await axios.delete(`${API_BASE}/deleteContent`, {
         headers: { Authorization: token },
-        params: { id },
+        params: { id: item._id },
       });
-      fetchContent();
+      setContentList((list) => list.filter((c) => c._id !== item._id));
+      setSearchResults((list) => list.filter((c) => c._id !== item._id));
     } catch {
       alert("Error deleting content");
     }
   };
 
+  /** Edit: patch the item in place (also inside active search results). Create: refetch. */
+  const handleSaved = (updated?: ContentItem) => {
+    if (!updated) return void fetchContent();
+    const patch = (list: ContentItem[]) => list.map((c) => (c._id === updated._id ? { ...c, ...updated } : c));
+    setContentList(patch);
+    setSearchResults(patch);
+  };
+
   const handleSidebarSelect = (title: string) => {
     setSelectedType(title);
-    // Close sidebar on mobile after selection
-    if (isMobile) {
-      setSidebarOpen(false);
-    }
+    if (isMobile) setSidebarOpen(false);
   };
 
-  // Handle search results
-  const handleSearchResults = (results: any) => {
-    setSearchResults(results);
-    setIsSearchActive(true);
-  };
+  const displayContent = isSearchActive
+    ? searchResults
+    : selectedType === "All Content"
+      ? contentList
+      : contentList.filter((item) => item.type === selectedType);
 
-  // Handle search clear
-  const handleClearSearch = () => {
-    setSearchResults([]);
-    setIsSearchActive(false);
-  };
-
-  // Get the content to display based on search state
-  const getDisplayContent = () => {
-    if (isSearchActive && searchResults.length > 0) {
-      // When searching, show only search results
-      return searchResults;
-    } else if (isSearchActive && searchResults.length === 0) {
-      // When searching but no results, show empty array
-      return [];
-    } else {
-      // Normal filtering by type
-      return selectedType === "All Content"
-        ? contentList
-        : contentList.filter((item) => item.type === selectedType);
-    }
-  };
-
-  const displayContent = getDisplayContent();
-
-  const getIcon = (type: string) => {
-    switch (type) {
-      case "Youtube":
-        return <YoutubeIcon size="md" />;
-      case "Twitter":
-        return <TwitterIcon size="md" />;
-      case "Instagram":
-        return <InstaIcon size="md" />;
-      case "Notes":
-        return <NotesIcon size="md" />;
-      case "Link":
-        return <LinkIcon size="md" />;
-      case "Music":
-        return <MusicIcon size="md" />;
-    }
-  };
-
-  const getEmptyStateMessage = () => {
-    if (isSearchActive) {
-      return {
-        title: "No search results found",
-        subtitle: "Try adjusting your search terms or search for different content.",
+  const emptyState = isSearchActive
+    ? { title: "No search results found", subtitle: "Try adjusting your search terms or search for different content." }
+    : {
+        title: "No content found",
+        subtitle:
+          selectedType === "All Content"
+            ? "Start by adding some content to your brain!"
+            : `No ${selectedType.toLowerCase()} content found. Try adding some!`,
       };
-    }
-
-    return {
-      title: "No content found",
-      subtitle:
-        selectedType === "All Content"
-          ? "Start by adding some content to your brain!"
-          : `No ${selectedType.toLowerCase()} content found. Try adding some!`,
-    };
-  };
-
-  const emptyState = getEmptyStateMessage();
 
   return (
     <>
@@ -187,15 +124,21 @@ function UserBoard() {
         title={selectedType}
         count={displayContent.length}
         isSearchActive={isSearchActive}
-        onSearchResults={handleSearchResults}
-        onClearSearch={handleClearSearch}
+        onSearchResults={(results: ContentItem[]) => {
+          setSearchResults(results);
+          setIsSearchActive(true);
+        }}
+        onClearSearch={() => {
+          setSearchResults([]);
+          setIsSearchActive(false);
+        }}
         actions={
           <>
             <Button
               startIcon={<Plus />}
               variant="primary"
               size="sm"
-              onClick={() => setOpenAddContent(true)}
+              onClick={() => setEditor({ mode: "create" })}
               text="Add content"
               hideTextOnMobile
             />
@@ -203,10 +146,11 @@ function UserBoard() {
               startIcon={<Share2 />}
               variant="secondary"
               size="sm"
-              onClick={() => checkPublicPrivate()}
+              onClick={checkPublicPrivate}
               text="Share"
               hideTextOnMobile
             />
+            <UserChip />
           </>
         }
       >
@@ -214,34 +158,27 @@ function UserBoard() {
           <EmptyState title={emptyState.title} subtitle={emptyState.subtitle} />
         ) : (
           <ContentGrid>
-            {displayContent.map(
-              (item: any) =>
-                item.link && (
-                  <Card
-                    key={item._id.toString()}
-                    startIcon={getIcon(item.type)}
-                    title={item.title}
-                    type={
-                      item.type as "Youtube" | "Twitter" | "Instagram" | "Notes" | "Link" | "Music"
-                    }
-                    link={item.link}
-                    description={item.description}
-                    onClickDelete={() => deleteContent(item._id)}
-                  />
-                ),
-            )}
+            {/* Notes/Music have no link, so don't filter on item.link */}
+            {displayContent.map((item) => (
+              <Card
+                key={item._id}
+                item={item}
+                onEdit={(it) => setEditor({ mode: "edit", item: it })}
+                onDelete={deleteContent}
+              />
+            ))}
           </ContentGrid>
         )}
       </BoardLayout>
 
-      {/* Modals */}
-      {openAddContent && (
+      {editor.mode !== "closed" && (
         <CreateContentModal
-          open={openAddContent}
-          onClose={() => {
-            setOpenAddContent(false);
-            fetchContent();
-          }}
+          // key remounts the form so its state resets per item
+          key={editor.mode === "edit" ? editor.item._id : "new"}
+          open
+          initial={editor.mode === "edit" ? editor.item : null}
+          onClose={() => setEditor({ mode: "closed" })}
+          onSaved={handleSaved}
         />
       )}
 

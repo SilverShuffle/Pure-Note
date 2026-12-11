@@ -80,3 +80,24 @@
     }
   }
 }
+
+/* ---------- Third-party embeds ----------
+   widgets.js / embed.js inject fixed widths (550px tweets, 326px min-width reels) via inline
+   styles. !important beats inline styles, so the embed always fits the card. */
+@layer components {
+  .pn-embed .twitter-tweet,
+  .pn-embed .twitter-tweet-rendered,
+  .pn-embed .twitter-tweet iframe,
+  .pn-embed iframe.instagram-media,
+  .pn-embed blockquote.instagram-media {
+    width: 100% !important;
+    min-width: 0 !important;
+    max-width: 100% !important;
+    margin: 0 !important;
+  }
+  .pn-embed iframe.instagram-media {
+    border-radius: 0 !important;
+    box-shadow: none !important;
+  }
+}
+
