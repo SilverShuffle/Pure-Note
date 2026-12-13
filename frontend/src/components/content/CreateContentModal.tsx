@@ -4,10 +4,11 @@ import { useState } from "react";
 import axios from "axios";
 import { Button } from "../ui/Button";
 import { Modal } from "../ui/Modal";
-import { SelectField, TextArea, TextField } from "../ui/Field";
+import { TextArea, TextField } from "../ui/Field";
 import { API_BASE } from "@/lib/config";
 import { getToken } from "@/lib/auth";
-import { CONTENT_TYPES, type ContentItem, getContentType } from "@/lib/contentTypes";
+import { type ContentItem, getContentType } from "@/lib/contentTypes";
+import { detectContentType, SUPPORTED } from "@/lib/platform";
 
 interface CreateContentModalProps {
   open: boolean;
@@ -22,19 +23,19 @@ export function CreateContentModal({ open, onClose, onSaved, initial }: CreateCo
   const isEdit = Boolean(initial);
   const [title, setTitle] = useState(initial?.title ?? "");
   const [link, setLink] = useState(initial?.link ?? "");
-  const [type, setType] = useState<string>(initial?.type ?? "");
-  const [description, setDescription] = useState(initial?.description ?? "");
+  const [description, setDescription] = useState(initial?.userDescription ?? initial?.description ?? "");
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
 
-  const def = type ? getContentType(type) : null;
+  const trimmed = link.trim();
+  const unchanged = Boolean(initial) && trimmed === (initial?.link ?? "");
+  const type = unchanged ? initial!.type : trimmed ? detectContentType(trimmed) : "Notes";
+  const isNote = !trimmed;
 
   const validate = () => {
-    if (!title.trim()) return "Title is required";
-    if (!def) return "Type is required";
-    if (def.linkRequired && !link.trim()) return `Link is required for ${def.label}`;
-    if (link.trim() && !/^https?:\/\//i.test(link.trim())) return "Link must start with http:// or https://";
-    if (def.descriptionRequired && !description.trim()) return `Description is required for ${def.label}`;
+    if (!type) return `Unsupported link. Use ${SUPPORTED}.`;
+    if (isNote && !title.trim()) return "Add a link, or a title for a note";
+    if (isNote && !description.trim()) return "Description is required for Notes";
     return "";
   };
 
@@ -44,11 +45,15 @@ export function CreateContentModal({ open, onClose, onSaved, initial }: CreateCo
 
     setSaving(true);
     setError("");
-    const body = { title: title.trim(), link: link.trim(), type, description: description.trim() };
+    const body = { title: title.trim(), link: link.trim(), description: description.trim() };
     const headers = { Authorization: getToken() };
     try {
       if (initial) {
-        const { data } = await axios.put<{ content: ContentItem }>(`${API_BASE}/content/${initial._id}`, body, { headers });
+        const { data } = await axios.put<{ content: ContentItem }>(
+          `${API_BASE}/content/${initial._id}`,
+          body,
+          { headers },
+        );
         onSaved(data.content);
       } else {
         await axios.post(`${API_BASE}/content`, body, { headers });
@@ -72,29 +77,29 @@ export function CreateContentModal({ open, onClose, onSaved, initial }: CreateCo
           handleSubmit();
         }}
       >
-        <TextField label="Title" placeholder="Give it a name" value={title} onChange={(e) => setTitle(e.target.value)} autoFocus />
-
-        <SelectField label="Type" value={type} onChange={(e) => setType(e.target.value)}>
-          <option value="" disabled hidden>
-            Choose a type
-          </option>
-          {CONTENT_TYPES.map((t) => (
-            <option key={t.type} value={t.type}>
-              {t.label}
-            </option>
-          ))}
-        </SelectField>
-
         <TextField
-          label={def && !def.linkRequired ? "Link (optional)" : "Link"}
-          placeholder={def?.linkPlaceholder ?? "https://"}
+          label="Link (leave empty for a note)"
+          autoFocus
+          placeholder="https://"
           value={link}
           onChange={(e) => setLink(e.target.value)}
         />
+        <p className="text-xs text-ink-soft">
+          {type ? `Will be saved as ${getContentType(type).label}` : `Supported: ${SUPPORTED}`}
+        </p>
+
+        <TextField
+          label={isNote ? "Title" : "Title (optional)"}
+          placeholder={isNote ? "Give it a name" : "Leave empty to use the page title"}
+          value={title}
+          onChange={(e) => setTitle(e.target.value)}
+        />
 
         <TextArea
-          label={def?.descriptionRequired ? "Description" : "Description (optional)"}
-          placeholder={def?.descriptionRequired ? "Write your note" : "Add some context to help search find it"}
+          label={isNote ? "Description" : "Description (optional)"}
+          placeholder={
+            isNote ? "Write your note" : "Add some context to help search find it"
+          }
           value={description}
           onChange={(e) => setDescription(e.target.value)}
         />
@@ -107,7 +112,20 @@ export function CreateContentModal({ open, onClose, onSaved, initial }: CreateCo
 
         <div className="flex justify-end gap-2 pt-2">
           <Button variant="secondary" text="Cancel" onClick={onClose} />
-          <Button variant="primary" text={saving ? "Saving…" : isEdit ? "Save changes" : "Save"} type="submit" disabled={saving} />
+          <Button
+            variant="primary"
+            text={
+              saving
+                ? link.trim()
+                  ? "Fetching details…"
+                  : "Saving…"
+                : isEdit
+                  ? "Save changes"
+                  : "Save"
+            }
+            type="submit"
+            disabled={saving}
+          />
         </div>
       </form>
     </Modal>

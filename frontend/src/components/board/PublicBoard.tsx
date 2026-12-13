@@ -1,5 +1,7 @@
 "use client";
 
+import { filterLabel, matchesFilter } from "@/lib/contentTypes";
+import { YouTubeTabs } from "./YouTubeTabs";
 import { useEffect, useState, useRef } from "react";
 import axios from "axios";
 import { Globe } from "lucide-react";
@@ -87,7 +89,7 @@ export default function PublicBoard({ hash, initialName }: { hash: string; initi
     } else {
       return selectedType === "All Content"
         ? contentList
-        : contentList.filter((item: any) => item.type === selectedType);
+        : contentList.filter((item: any) => matchesFilter(item, selectedType));
     }
   };
 
@@ -114,12 +116,13 @@ export default function PublicBoard({ hash, initialName }: { hash: string; initi
           </span>
           {selectedType !== "All Content" && !isSearchActive && (
             <span className="rounded-full bg-tonal px-3 py-1 text-xs font-medium text-ink-soft">
-              Showing: {selectedType}
+              Showing: {filterLabel(selectedType)}
             </span>
           )}
         </>
       }
     >
+      {!isSearchActive && <YouTubeTabs selected={selectedType} onSelect={setSelectedType} />}
       {displayContent.length === 0 ? (
         <EmptyState
           title="No content found"
@@ -128,7 +131,7 @@ export default function PublicBoard({ hash, initialName }: { hash: string; initi
               ? "No search results found. Try adjusting your search terms."
               : selectedType === "All Content"
                 ? "This public vault is empty or content is not available."
-                : `No ${selectedType.toLowerCase()} content found in this vault.`
+                : `No ${filterLabel(selectedType)} content found in this vault.`
           }
         />
       ) : (

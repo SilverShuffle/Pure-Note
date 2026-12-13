@@ -8,7 +8,7 @@ import { FeatureCard } from "@/components/home/FeatureCard";
 import { Navbar } from "@/components/layout/Navbar";
 import { getToken, clearToken } from "@/lib/auth";
 
-const sources = ["Notes", "YouTube", "Twitter", "Instagram", "Music", "Links"];
+const sources = ["Notes", "YouTube", "X", "Instagram", "LinkedIn", "Threads", "Snapchat", "Music"];
 
 export default function Home() {
   const [token, setTokenState] = useState("");

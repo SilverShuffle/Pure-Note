@@ -2,7 +2,7 @@ import { Request } from "express";
 import { Types } from "mongoose";
 import { getUserIdFromToken } from "../middleware/auth";
 import { ContentModel, LinkModel } from "../models";
-import { getEmbedding } from "./embedding.service";
+import { searchChunks } from "./vector.service";
 import { AppError } from "../utils/AppError";
 import { escapeRegex } from "../utils/escapeRegex";
 
@@ -21,25 +21,15 @@ export async function resolveTargetUserId(req: Request, rawHash?: unknown): Prom
 }
 
 export async function searchContent(userId: Types.ObjectId, term: string, limit: number) {
-  const embedding = await getEmbedding(term);
-
-  // 1. Semantic (vector) search - requires an Atlas Search index, see docs/ARCHITECTURE.md
-  const vectorResults = await ContentModel.aggregate([
-    { $search: { index: "default", knnBeta: { vector: embedding, path: "embedding", k: 3 } } },
-    { $match: { userId } },
-    {
-      $project: {
-        _id: 1,
-        title: 1,
-        description: 1,
-        type: 1,
-        link: 1,
-        userId: 1,
-        tags: 1,
-        score: { $meta: "searchScore" },
-      },
-    },
-  ]);
+  // 1. Semantic search over chunks - needs the "chunk_vector" index on contentchunks
+  const hits = await searchChunks(userId, term, 3);
+  const docs = await ContentModel.find({ _id: { $in: hits.map((h) => h.contentId) }, userId })
+    .select("-embedding");
+  const byId = new Map(docs.map((d) => [d._id.toString(), d]));
+  const vectorResults = hits.flatMap((hit) => {
+    const doc = byId.get(hit.contentId.toString());
+    return doc ? [{ ...doc.toObject(), score: hit.score, matchedChunk: hit.text }] : [];
+  });
 
   // 2. Keyword fallback
   const pattern = escapeRegex(term);
@@ -48,6 +38,7 @@ export async function searchContent(userId: Types.ObjectId, term: string, limit:
     $or: [
       { title: { $regex: pattern, $options: "i" } },
       { description: { $regex: pattern, $options: "i" } },
+      { "metadata.description": { $regex: pattern, $options: "i" } },
     ],
   })
     .select("-embedding")

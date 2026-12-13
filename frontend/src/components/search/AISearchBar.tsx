@@ -1,5 +1,6 @@
 "use client";
 
+import { getContentType } from "@/lib/contentTypes";
 import React, { useState } from "react";
 import { Loader2, Search, Settings, Sparkles } from "lucide-react";
 import { Button } from "../ui/Button";
@@ -242,7 +243,7 @@ const AISearchBar: React.FC<AISearchBarProps> = ({ hash }) => {
                       )}
                       {result.type && (
                         <span className="mt-2 inline-block rounded-full bg-tonal px-2.5 py-0.5 text-xs font-medium text-ink-soft">
-                          {result.type}
+                          {getContentType(result.type).label}
                         </span>
                       )}
                     </div>

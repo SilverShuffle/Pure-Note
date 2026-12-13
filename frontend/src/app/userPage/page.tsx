@@ -6,6 +6,8 @@ import { Plus, Share2 } from "lucide-react";
 
 import { Button } from "@/components/ui/Button";
 import { Card } from "@/components/ui/Card";
+import { filterLabel, matchesFilter } from "@/lib/contentTypes";
+import { YouTubeTabs } from "@/components/board/YouTubeTabs";
 import { CreateContentModal } from "@/components/content/CreateContentModal";
 import { CreateShareModal } from "@/components/content/CreateShareModal";
 import { BoardLayout, ContentGrid, EmptyState } from "@/components/board/BoardLayout";
@@ -101,7 +103,7 @@ function UserBoard() {
     ? searchResults
     : selectedType === "All Content"
       ? contentList
-      : contentList.filter((item) => item.type === selectedType);
+      : contentList.filter((item) => matchesFilter(item, selectedType));
 
   const emptyState = isSearchActive
     ? { title: "No search results found", subtitle: "Try adjusting your search terms or search for different content." }
@@ -110,7 +112,7 @@ function UserBoard() {
         subtitle:
           selectedType === "All Content"
             ? "Start by adding some content to your brain!"
-            : `No ${selectedType.toLowerCase()} content found. Try adding some!`,
+            : `No ${filterLabel(selectedType)} content found. Try adding some!`,
       };
 
   return (
@@ -121,7 +123,7 @@ function UserBoard() {
         sidebarOpen={sidebarOpen}
         setSidebarOpen={setSidebarOpen}
         isMobile={isMobile}
-        title={selectedType}
+        title={filterLabel(selectedType)}
         count={displayContent.length}
         isSearchActive={isSearchActive}
         onSearchResults={(results: ContentItem[]) => {
@@ -154,6 +156,7 @@ function UserBoard() {
           </>
         }
       >
+        {!isSearchActive && <YouTubeTabs selected={selectedType} onSelect={setSelectedType} />}
         {displayContent.length === 0 ? (
           <EmptyState title={emptyState.title} subtitle={emptyState.subtitle} />
         ) : (

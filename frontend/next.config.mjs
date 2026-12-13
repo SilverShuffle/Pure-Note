@@ -6,3 +6,18 @@ const nextConfig = {
 };
 
 export default nextConfig;
+
+
+
+
+// use this only if you want to temporarily forward port locally on VS code
+
+// const nextConfig = {
+//   reactStrictMode: true,
+//   output: "standalone",
+//   allowedDevOrigins: ["*.devtunnels.ms"],
+//   async rewrites() {
+//     return [{ source: "/api/v1/:path*", destination: "http://localhost:3000/api/v1/:path*" }];
+//   },
+// };
+// export default nextConfig;

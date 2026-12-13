@@ -40,11 +40,11 @@ All paths are under `/api/v1/auth`. "Auth" means the usual `Authorization: <jwt>
 
 ## Content (private)
 
-| Method | Path             | Body / Query                         | Response               |
-| ------ | ---------------- | ------------------------------------ | ---------------------- |
-| POST   | `/content`       | `{ title, link, type, description }` | `{ message }`          |
-| GET    | `/contents`      | —                                    | array of content items |
-| DELETE | `/deleteContent` | `?id=<contentId>`                    | `{ message }`          |
+| Method | Path             | Body / Query                          | Response               |
+| ------ | ---------------- | ------------------------------------- | ---------------------- |
+| POST   | `/content`       | `{ title?, link, type, description }` | `{ message }`          |
+| GET    | `/contents`      | —                                     | array of content items |
+| DELETE | `/deleteContent` | `?id=<contentId>`                     | `{ message }`          |
 
 `type` is one of `Youtube`, `Twitter`, `Instagram`, `Notes`, `Link`, `Music`.
 

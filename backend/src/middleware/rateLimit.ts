@@ -9,6 +9,13 @@ export const authLimiter = rateLimit({
   message: { message: "Too many attempts, try again shortly" },
 });
 
+/** Saving content makes outbound requests and runs the embedding model. */
+export const contentLimiter = rateLimit({
+  ...base,
+  limit: 30,
+  message: { message: "Too many saves, try again shortly" },
+});
+
 /** Link previews: a board can fire one request per card, so this is generous but still bounded per IP. */
 export const previewLimiter = rateLimit({
   ...base,

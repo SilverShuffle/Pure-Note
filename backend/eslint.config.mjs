@@ -10,4 +10,6 @@ export default tseslint.config(
       "@typescript-eslint/no-unused-vars": ["error", { argsIgnorePattern: "^_" }],
     },
   },
+  // The scraper reads untyped third-party HTML/JSON.
+  { files: ["src/scraper/**"], rules: { "@typescript-eslint/no-explicit-any": "off" } },
 );

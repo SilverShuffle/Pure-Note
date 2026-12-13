@@ -34,6 +34,9 @@ export const env = {
     model: process.env.GROQ_MODEL ?? "llama-3.3-70b-versatile",
   },
 
+  /** Optional YouTube Data API v3 key: full video descriptions when saving links. */
+  youtubeApiKey: process.env.YOUTUBE_API_KEY ?? "",
+
   /** Optional Meta app token ("APP_ID|CLIENT_TOKEN") for Instagram oEmbed thumbnails. Without it we read og:image instead. */
   instagramOembedToken: process.env.INSTAGRAM_OEMBED_TOKEN ?? "",
 

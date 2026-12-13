@@ -1,9 +1,22 @@
 import mongoose, { model, Schema } from "mongoose";
-import { getEmbedding } from "../services/embedding.service";
 
 /** Single source of truth for allowed types. Adding a type = add it here + in frontend/src/lib/contentTypes.tsx */
-export const CONTENT_TYPES = ["Notes", "Twitter", "Youtube", "Instagram", "Music", "Link"] as const;
+export const CONTENT_TYPES = ["Notes", "Twitter", "Youtube", "Instagram", "Music", "LinkedIn", "Threads", "Snapchat", "Link"] as const;
 export type ContentType = (typeof CONTENT_TYPES)[number];
+
+/** What the scraper found at the link. Kept apart from what the user typed. */
+const metadataSchema = new Schema(
+  {
+    title: String,
+    description: String,
+    author: String,
+    siteName: String,
+    image: String,
+    publishedAt: String,
+    hashtags: { type: [String], default: undefined },
+  },
+  { _id: false },
+);
 
 const contentSchema = new Schema(
   {
@@ -11,23 +24,16 @@ const contentSchema = new Schema(
     link: String,
     tags: [{ type: mongoose.Types.ObjectId, ref: "Tag" }],
     type: String,
+    /** What the user typed (optional). */
+    userDescription: String,
+    /** userDescription + scraped description. */
     description: String,
+    metadata: { type: metadataSchema },
+    /** True when the title was filled in for the user, so it can be refreshed if the link changes. */
+    titleIsAuto: { type: Boolean, default: false },
     userId: { type: mongoose.Types.ObjectId, ref: "User", required: true },
-    embedding: { type: [Number] },
   },
   { timestamps: true },
 );
-
-// Re-embed only when the searchable text actually changed (create, or an edit of title/description).
-contentSchema.pre("save", async function (next) {
-  if (!this.isNew && !this.isModified("title") && !this.isModified("description")) return next();
-  try {
-    this.set("embedding", await getEmbedding(`${this.title ?? ""} ${this.description ?? ""}`));
-    next();
-  } catch (err) {
-    console.error("Embedding failed:", err);
-    next(err as Error);
-  }
-});
 
 export const ContentModel = model("Content", contentSchema);

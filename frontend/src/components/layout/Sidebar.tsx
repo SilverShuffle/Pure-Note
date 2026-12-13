@@ -4,7 +4,7 @@ import Link from "next/link";
 import { LogOut, ShieldCheck, X } from "lucide-react";
 import { AllContentIcon } from "../../icons/AllContentIcon";
 import { AppLogo } from "../../icons/AppLogo";
-import { CONTENT_TYPES } from "@/lib/contentTypes";
+import { CONTENT_TYPES, sectionOf } from "@/lib/contentTypes";
 import { clearToken } from "../../lib/auth";
 import { cn } from "../../lib/cn";
 
@@ -20,6 +20,7 @@ interface SidebarProps {
 interface OptionProps {
   icon: React.ReactElement;
   title: string;
+  label: string;
   active: boolean;
   onClick: (title: string) => void;
 }
@@ -31,9 +32,9 @@ export function Sidebar({
   isMobile,
   selected = "All Content",
 }: SidebarProps) {
-  const options: Array<{ title: string; icon: React.ReactElement }> = [
-    { title: "All Content", icon: <AllContentIcon size="md" /> },
-    ...CONTENT_TYPES.map((t) => ({ title: t.type, icon: t.icon })),
+  const options: Array<{ title: string; label: string; icon: React.ReactElement }> = [
+    { title: "All Content", label: "All Content", icon: <AllContentIcon size="md" /> },
+    ...CONTENT_TYPES.map((t) => ({ title: t.type, label: t.label, icon: t.icon })),
   ];
 
   return (
@@ -69,13 +70,14 @@ export function Sidebar({
           )}
         </div>
 
-        <nav className="flex flex-1 flex-col gap-0.5 overflow-y-auto">
+        <nav className="flex flex-1 flex-col gap-0.5 overflow-y-auto [scrollbar-width:thin]">
           {options.map((o) => (
             <Option
               key={o.title}
               icon={o.icon}
               title={o.title}
-              active={selected === o.title}
+              label={o.label}
+              active={sectionOf(selected) === o.title}
               onClick={specificContent}
             />
           ))}
@@ -106,21 +108,21 @@ export function Sidebar({
   );
 }
 
-function Option({ icon, title, active, onClick }: OptionProps) {
+function Option({ icon, title, label, active, onClick }: OptionProps) {
   return (
     <button
       type="button"
       onClick={() => onClick(title)}
       aria-current={active ? "page" : undefined}
       className={cn(
-        "flex h-11 w-full items-center gap-4 rounded-full px-4 text-sm transition-colors",
+        "flex h-10 w-full shrink-0 items-center gap-4 rounded-full px-4 text-sm transition-colors",
         active
           ? "bg-brand-tonal font-medium text-brand-on-tonal"
           : "text-ink hover:bg-tonal",
       )}
     >
       <span className="flex size-5 shrink-0 items-center justify-center [&>svg]:size-5">{icon}</span>
-      <span className="truncate">{title}</span>
+      <span className="truncate">{label}</span>
     </button>
   );
 }

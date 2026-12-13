@@ -1,5 +1,6 @@
 "use client";
 
+import { getContentType } from "@/lib/contentTypes";
 import { useState, useCallback, useRef, useEffect } from "react";
 import debounce from "lodash/debounce";
 import { Loader2, Search, X } from "lucide-react";
@@ -154,7 +155,7 @@ export const SearchComponent: React.FC<SearchComponentProps> = ({
                 </p>
                 <div className="mt-2 flex items-center gap-2">
                   <span className="rounded-full bg-tonal px-2 py-0.5 text-xs font-medium text-ink-soft">
-                    {item.type}
+                    {getContentType(item.type).label}
                   </span>
                   <span className="text-xs text-ink-soft">
                     Match {(item.score * 100).toFixed(1)}%

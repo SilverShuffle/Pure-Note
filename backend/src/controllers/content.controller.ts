@@ -1,46 +1,65 @@
 import { Request, Response } from "express";
 import mongoose from "mongoose";
 import { z } from "zod";
-import { CONTENT_TYPES, ContentModel } from "../models/content.model";
+import { ContentModel, type ContentType } from "../models/content.model";
+import { detectContentType, SUPPORTED } from "../utils/platform";
+import { fetchLinkMetadata, type LinkMetadata, titleFromUrl } from "../services/metadata.service";
+import { combineDescription, indexContent, removeChunks } from "../services/vector.service";
 import { AppError } from "../utils/AppError";
-
-/** Types that work without a link (the card shows the description instead). */
-const LINK_OPTIONAL = new Set<string>(["Notes", "Music"]);
-const DESCRIPTION_REQUIRED = new Set<string>(["Notes"]);
 
 const contentSchema = z
   .object({
-    title: z.string().trim().min(1, "Title is required").max(200),
-    type: z.enum(CONTENT_TYPES, { message: "Unknown content type" }),
+    title: z.string().trim().max(200).optional().default(""),
     link: z.string().trim().max(2048).optional().default(""),
     description: z.string().trim().max(10_000).optional().default(""),
   })
   .superRefine((v, ctx) => {
-    if (!LINK_OPTIONAL.has(v.type) && !v.link) {
-      ctx.addIssue({ code: "custom", path: ["link"], message: `Link is required for ${v.type}` });
-    }
-    if (v.link && !/^https?:\/\//i.test(v.link)) {
-      ctx.addIssue({ code: "custom", path: ["link"], message: "Link must start with http(s)://" });
-    }
-    if (DESCRIPTION_REQUIRED.has(v.type) && !v.description) {
-      ctx.addIssue({ code: "custom", path: ["description"], message: `Description is required for ${v.type}` });
+    // No link means it is a note.
+    if (!v.link && !v.title) {
+      ctx.addIssue({ code: "custom", path: ["title"], message: "Add a link, or a title for a note" });
+    } else if (!v.link && !v.description) {
+      ctx.addIssue({ code: "custom", path: ["description"], message: "Description is required for Notes" });
     }
   });
 
+/** The type always comes from the link, never from the client. */
+function resolveType(link: string): ContentType {
+  if (!link) return "Notes";
+  const type = detectContentType(link);
+  if (!type) throw new AppError(400, `Unsupported link. Use ${SUPPORTED}.`);
+  return type;
+}
+
 function parseContent(body: unknown) {
   const result = contentSchema.safeParse(body);
-  if (!result.success) throw new AppError(400, result.error.issues[0]?.message ?? "Invalid content");
+  if (!result.success)
+    throw new AppError(400, result.error.issues[0]?.message ?? "Invalid content");
   return result.data;
 }
 
 function assertObjectId(id: unknown): string {
-  if (typeof id !== "string" || !mongoose.isValidObjectId(id)) throw new AppError(400, "Invalid id");
+  if (typeof id !== "string" || !mongoose.isValidObjectId(id))
+    throw new AppError(400, "Invalid id");
   return id;
 }
 
 export async function createContent(req: Request, res: Response) {
   const data = parseContent(req.body);
-  const doc = await ContentModel.create({ ...data, userId: req.userId, tags: [] });
+  const type = resolveType(data.link); // reject before scraping
+  const metadata = data.link ? await fetchLinkMetadata(data.link) : undefined;
+  const title = data.title || metadata?.title?.slice(0, 200) || titleFromUrl(data.link);
+  const doc = await ContentModel.create({
+    ...data,
+    type,
+    title,
+    titleIsAuto: !data.title,
+    userDescription: data.description,
+    description: combineDescription(data.description, metadata?.description),
+    metadata,
+    userId: req.userId,
+    tags: [],
+  });
+  await indexContent(doc);
   res.status(201).json({ message: "Content Added", id: doc._id });
 }
 
@@ -51,7 +70,7 @@ export async function listContents(req: Request, res: Response) {
   res.json(contents);
 }
 
-/** PUT /content/:id — full replace of the editable fields. Re-embeds only if title/description changed. */
+/** PUT /content/:id — full replace of the editable fields. Re-scrapes if the link changed, re-embeds if text changed. */
 export async function updateContent(req: Request, res: Response) {
   const id = assertObjectId(req.params.id);
   const data = parseContent(req.body);
@@ -60,8 +79,33 @@ export async function updateContent(req: Request, res: Response) {
   const doc = await ContentModel.findOne({ _id: id, userId: req.userId });
   if (!doc) throw new AppError(404, "Content not found");
 
-  doc.set(data);
-  await doc.save(); // triggers the pre-save embedding hook when needed
+  const linkChanged = data.link !== (doc.link ?? "");
+  // An unchanged link keeps its type, so older items stay editable.
+  const type = !linkChanged && doc.type ? doc.type : resolveType(data.link);
+  // An untouched auto title belongs to the old link, so it gets regenerated.
+  const staleTitle = linkChanged && doc.titleIsAuto && data.title === doc.title;
+  const userTitle = staleTitle ? "" : data.title;
+
+  // Also retries items whose earlier extraction failed (or that predate the scraper).
+  let metadata: LinkMetadata | undefined = linkChanged ? undefined : (doc.toObject().metadata as LinkMetadata | undefined);
+  if (data.link && !metadata) metadata = (await fetchLinkMetadata(data.link)) ?? metadata;
+
+  const title =
+    userTitle || metadata?.title?.slice(0, 200) || (data.link ? titleFromUrl(data.link) : "");
+  if (!title) throw new AppError(400, "Add a link or a title");
+  const titleIsAuto = !userTitle || (doc.titleIsAuto && userTitle === doc.title);
+
+  doc.set({
+    ...data,
+    type,
+    title,
+    titleIsAuto,
+    metadata,
+    userDescription: data.description,
+    description: combineDescription(data.description, metadata?.description),
+  });
+  await doc.save();
+  await indexContent(doc);
 
   const content = doc.toObject();
   delete (content as { embedding?: unknown }).embedding;
@@ -70,6 +114,7 @@ export async function updateContent(req: Request, res: Response) {
 
 export async function deleteContent(req: Request, res: Response) {
   const id = assertObjectId(req.query.id);
-  await ContentModel.deleteOne({ _id: id, userId: req.userId });
+  const { deletedCount } = await ContentModel.deleteOne({ _id: id, userId: req.userId });
+  if (deletedCount) await removeChunks(id);
   res.json({ message: "Content deleted successfully" });
 }

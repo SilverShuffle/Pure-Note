@@ -1,5 +1,5 @@
 import { Router } from "express";
-import rateLimit from "express-rate-limit";
+import { rateLimit } from "express-rate-limit";
 import { ask } from "../controllers/ai.controller";
 import { asyncHandler as h } from "../utils/asyncHandler";
 
