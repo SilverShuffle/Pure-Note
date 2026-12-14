@@ -9,7 +9,7 @@ const INJECTION_PATTERNS = [
   /disregard\s+(the\s+)?(system|previous|above)/i,
   /you\s+are\s+now\b/i,
   /(reveal|show|print|repeat)\s+(your\s+)?(system\s+prompt|instructions|rules)/i,
-  /<\/?\s*(system|document|documents|user_query)\b/i,
+  /<\/?\s*(system|document|documents|history|user_query)\b/i,
 ];
 
 export function sanitizeQuery(raw: unknown): string {

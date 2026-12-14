@@ -4,7 +4,7 @@ import { Inbox, Menu } from "lucide-react";
 import type { ReactNode } from "react";
 import { Sidebar } from "@/components/layout/Sidebar";
 import { SearchComponent } from "@/components/search/SearchComponent";
-import AISearchBar from "@/components/search/AISearchBar";
+import AskAIChat from "@/components/search/AskAIChat";
 import { ThemeToggle } from "@/components/theme/ThemeToggle";
 
 interface BoardLayoutProps {
@@ -21,7 +21,7 @@ interface BoardLayoutProps {
   onSearchResults: (results: any) => void;
   onClearSearch: () => void;
   hash?: string;
-  /** Buttons shown next to "Ask AI" (e.g. Add content / Share). */
+  /** Buttons shown in the header (e.g. Add content / Share). */
   actions?: ReactNode;
   /** Extra chips shown beside the title. */
   chips?: ReactNode;
@@ -84,14 +84,13 @@ export function BoardLayout({
           </div>
 
           <div className="ml-auto flex items-center gap-2">
-            <AISearchBar hash={hash} />
             {actions}
             <ThemeToggle />
           </div>
         </header>
 
         {/* Content panel */}
-        <main className="flex-1 border-t border-line bg-surface p-4 sm:p-6 md:mx-3 md:mb-3 md:rounded-3xl md:border">
+        <main className="flex-1 border-t border-line bg-surface p-4 pb-24 sm:p-6 sm:pb-24 md:mx-3 md:mb-3 md:rounded-3xl md:border">
           <div className="mb-6 flex flex-wrap items-center gap-3">
             <h1 className="text-[22px] font-medium text-ink">
               {isSearchActive ? "Search Results" : title}
@@ -114,6 +113,9 @@ export function BoardLayout({
           {children}
         </main>
       </div>
+
+      {/* Outside the header: its backdrop-blur traps position:fixed children */}
+      <AskAIChat hash={hash} />
     </div>
   );
 }
