@@ -132,6 +132,8 @@ export interface ContentItem {
   link?: string;
   description?: string;
   userDescription?: string;
+  /** Ids of the collections this item is in. Empty/absent = General. */
+  collections?: string[];
   createdAt?: string;
 }
 

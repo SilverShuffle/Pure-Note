@@ -5,6 +5,7 @@ import { ContentModel, type ContentType } from "../models/content.model";
 import { detectContentType, SUPPORTED } from "../utils/platform";
 import { fetchLinkMetadata, type LinkMetadata, titleFromUrl } from "../services/metadata.service";
 import { combineDescription, indexContent, removeChunks } from "../services/vector.service";
+import { resolveCollectionIds } from "../services/collection.service";
 import { AppError } from "../utils/AppError";
 
 const contentSchema = z
@@ -12,6 +13,8 @@ const contentSchema = z
     title: z.string().trim().max(200).optional().default(""),
     link: z.string().trim().max(2048).optional().default(""),
     description: z.string().trim().max(10_000).optional().default(""),
+    /** Optional. Omitted or empty means "General". */
+    collectionIds: z.array(z.string()).max(50).optional(),
   })
   .superRefine((v, ctx) => {
     // No link means it is a note.
@@ -44,8 +47,9 @@ function assertObjectId(id: unknown): string {
 }
 
 export async function createContent(req: Request, res: Response) {
-  const data = parseContent(req.body);
+  const { collectionIds, ...data } = parseContent(req.body);
   const type = resolveType(data.link); // reject before scraping
+  const collections = await resolveCollectionIds(req.userId!, collectionIds);
   const metadata = data.link ? await fetchLinkMetadata(data.link) : undefined;
   const title = data.title || metadata?.title?.slice(0, 200) || titleFromUrl(data.link);
   const doc = await ContentModel.create({
@@ -57,6 +61,7 @@ export async function createContent(req: Request, res: Response) {
     description: combineDescription(data.description, metadata?.description),
     metadata,
     userId: req.userId,
+    collections,
     tags: [],
   });
   await indexContent(doc);
@@ -73,7 +78,7 @@ export async function listContents(req: Request, res: Response) {
 /** PUT /content/:id — full replace of the editable fields. Re-scrapes if the link changed, re-embeds if text changed. */
 export async function updateContent(req: Request, res: Response) {
   const id = assertObjectId(req.params.id);
-  const data = parseContent(req.body);
+  const { collectionIds, ...data } = parseContent(req.body);
 
   // Scoped by userId so nobody can edit another user's content.
   const doc = await ContentModel.findOne({ _id: id, userId: req.userId });
@@ -95,8 +100,12 @@ export async function updateContent(req: Request, res: Response) {
   if (!title) throw new AppError(400, "Add a link or a title");
   const titleIsAuto = !userTitle || (doc.titleIsAuto && userTitle === doc.title);
 
+  // Only touch collections when the client sent them, so older clients don't wipe an item's collections.
+  const collections = collectionIds ? await resolveCollectionIds(req.userId!, collectionIds) : undefined;
+
   doc.set({
     ...data,
+    ...(collections && { collections }),
     type,
     title,
     titleIsAuto,

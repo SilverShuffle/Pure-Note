@@ -2,7 +2,7 @@
 
 import { Inbox, Menu } from "lucide-react";
 import type { ReactNode } from "react";
-import { Sidebar } from "@/components/layout/Sidebar";
+import { type CollectionsNav, Sidebar } from "@/components/layout/Sidebar";
 import { SearchComponent } from "@/components/search/SearchComponent";
 import AskAIChat from "@/components/search/AskAIChat";
 import { ThemeToggle } from "@/components/theme/ThemeToggle";
@@ -21,6 +21,8 @@ interface BoardLayoutProps {
   onSearchResults: (results: any) => void;
   onClearSearch: () => void;
   hash?: string;
+  /** Collections list in the sidebar. Omit on public boards. */
+  collectionsNav?: CollectionsNav;
   /** Buttons shown in the header (e.g. Add content / Share). */
   actions?: ReactNode;
   /** Extra chips shown beside the title. */
@@ -41,6 +43,7 @@ export function BoardLayout({
   onSearchResults,
   onClearSearch,
   hash,
+  collectionsNav,
   actions,
   chips,
   children,
@@ -53,6 +56,7 @@ export function BoardLayout({
         setSidebarOpen={setSidebarOpen}
         isMobile={isMobile}
         selected={selected}
+        collectionsNav={collectionsNav}
       />
 
       {/* Mobile overlay */}

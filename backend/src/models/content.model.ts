@@ -31,9 +31,13 @@ const contentSchema = new Schema(
     metadata: { type: metadataSchema },
     /** True when the title was filled in for the user, so it can be refreshed if the link changes. */
     titleIsAuto: { type: Boolean, default: false },
+    /** Collections this item belongs to. Empty means it lives in "General". */
+    collections: [{ type: mongoose.Types.ObjectId, ref: "Collection" }],
     userId: { type: mongoose.Types.ObjectId, ref: "User", required: true },
   },
   { timestamps: true },
 );
+
+contentSchema.index({ userId: 1, collections: 1 });
 
 export const ContentModel = model("Content", contentSchema);

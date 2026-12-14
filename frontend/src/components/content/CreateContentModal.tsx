@@ -5,9 +5,11 @@ import axios from "axios";
 import { Button } from "../ui/Button";
 import { Modal } from "../ui/Modal";
 import { TextArea, TextField } from "../ui/Field";
+import { CollectionPicker } from "./CollectionPicker";
 import { API_BASE } from "@/lib/config";
 import { getToken } from "@/lib/auth";
 import { type ContentItem, getContentType } from "@/lib/contentTypes";
+import type { Collection } from "@/lib/collections";
 import { detectContentType, SUPPORTED } from "@/lib/platform";
 
 interface CreateContentModalProps {
@@ -17,13 +19,26 @@ interface CreateContentModalProps {
   onSaved: (updated?: ContentItem) => void;
   /** Pass an item to edit it; omit to create a new one. */
   initial?: ContentItem | null;
+  /** The user's existing collections, newest state owned by the parent. */
+  collections: Collection[];
+  /** Creates a collection (POST) and adds it to the parent's list. */
+  onCreateCollection: (name: string) => Promise<Collection>;
 }
 
-export function CreateContentModal({ open, onClose, onSaved, initial }: CreateContentModalProps) {
+export function CreateContentModal({
+  open,
+  onClose,
+  onSaved,
+  initial,
+  collections,
+  onCreateCollection,
+}: CreateContentModalProps) {
   const isEdit = Boolean(initial);
   const [title, setTitle] = useState(initial?.title ?? "");
   const [link, setLink] = useState(initial?.link ?? "");
   const [description, setDescription] = useState(initial?.userDescription ?? initial?.description ?? "");
+  // Empty = General (the default), so choosing a collection stays optional.
+  const [collectionIds, setCollectionIds] = useState<string[]>(initial?.collections ?? []);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
 
@@ -45,7 +60,7 @@ export function CreateContentModal({ open, onClose, onSaved, initial }: CreateCo
 
     setSaving(true);
     setError("");
-    const body = { title: title.trim(), link: link.trim(), description: description.trim() };
+    const body = { title: title.trim(), link: link.trim(), description: description.trim(), collectionIds };
     const headers = { Authorization: getToken() };
     try {
       if (initial) {
@@ -102,6 +117,13 @@ export function CreateContentModal({ open, onClose, onSaved, initial }: CreateCo
           }
           value={description}
           onChange={(e) => setDescription(e.target.value)}
+        />
+
+        <CollectionPicker
+          collections={collections}
+          value={collectionIds}
+          onChange={setCollectionIds}
+          onCreate={onCreateCollection}
         />
 
         {error && (

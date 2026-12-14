@@ -1,12 +1,21 @@
 "use client";
 
 import Link from "next/link";
-import { LogOut, ShieldCheck, X } from "lucide-react";
+import { Folder, FolderPlus, Inbox, LogOut, Pencil, ShieldCheck, Trash2, X } from "lucide-react";
 import { AllContentIcon } from "../../icons/AllContentIcon";
 import { AppLogo } from "../../icons/AppLogo";
 import { CONTENT_TYPES, sectionOf } from "@/lib/contentTypes";
 import { clearToken } from "../../lib/auth";
 import { cn } from "../../lib/cn";
+import { type Collection, collectionFilter, GENERAL_FILTER } from "@/lib/collections";
+
+/** Private board only. The public vault passes nothing, so it shows no collections. */
+export interface CollectionsNav {
+  items: Collection[];
+  onCreate: () => void;
+  onRename: (collection: Collection) => void;
+  onDelete: (collection: Collection) => void;
+}
 
 interface SidebarProps {
   specificContent: (title: string) => void;
@@ -15,6 +24,7 @@ interface SidebarProps {
   isMobile: boolean;
   /** Currently selected category, used to highlight the active item. */
   selected?: string;
+  collectionsNav?: CollectionsNav;
 }
 
 interface OptionProps {
@@ -23,6 +33,7 @@ interface OptionProps {
   label: string;
   active: boolean;
   onClick: (title: string) => void;
+  className?: string;
 }
 
 export function Sidebar({
@@ -31,6 +42,7 @@ export function Sidebar({
   setSidebarOpen,
   isMobile,
   selected = "All Content",
+  collectionsNav,
 }: SidebarProps) {
   const options: Array<{ title: string; label: string; icon: React.ReactElement }> = [
     { title: "All Content", label: "All Content", icon: <AllContentIcon size="md" /> },
@@ -81,6 +93,61 @@ export function Sidebar({
               onClick={specificContent}
             />
           ))}
+
+          {collectionsNav && (
+            <>
+              <div className="mt-3 flex items-center justify-between border-t border-line px-4 pb-1 pt-3">
+                <span className="text-xs font-medium uppercase tracking-wide text-ink-soft">Collections</span>
+                <button
+                  type="button"
+                  onClick={collectionsNav.onCreate}
+                  aria-label="New collection"
+                  className="inline-flex size-7 items-center justify-center rounded-full text-ink-soft transition-colors hover:bg-tonal hover:text-ink"
+                >
+                  <FolderPlus className="size-4" />
+                </button>
+              </div>
+
+              <Option
+                icon={<Inbox />}
+                title={GENERAL_FILTER}
+                label="General"
+                active={selected === GENERAL_FILTER}
+                onClick={specificContent}
+              />
+              {collectionsNav.items.map((c) => (
+                <div key={c._id} className="group relative shrink-0">
+                  <Option
+                    icon={<Folder />}
+                    title={collectionFilter(c._id)}
+                    label={c.name}
+                    active={selected === collectionFilter(c._id)}
+                    onClick={specificContent}
+                    className="pr-16"
+                  />
+                  {/* Always visible on touch screens, revealed on hover/focus on desktop */}
+                  <div className="absolute inset-y-0 right-2 flex items-center gap-0.5 md:opacity-0 md:transition-opacity md:group-focus-within:opacity-100 md:group-hover:opacity-100">
+                    <button
+                      type="button"
+                      onClick={() => collectionsNav.onRename(c)}
+                      aria-label={`Rename ${c.name}`}
+                      className="inline-flex size-7 items-center justify-center rounded-full text-ink-soft hover:bg-surface hover:text-ink"
+                    >
+                      <Pencil className="size-3.5" />
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => collectionsNav.onDelete(c)}
+                      aria-label={`Delete ${c.name}`}
+                      className="inline-flex size-7 items-center justify-center rounded-full text-ink-soft hover:bg-surface hover:text-danger"
+                    >
+                      <Trash2 className="size-3.5" />
+                    </button>
+                  </div>
+                </div>
+              ))}
+            </>
+          )}
         </nav>
 
         <div className="border-t border-line pt-3">
@@ -108,7 +175,7 @@ export function Sidebar({
   );
 }
 
-function Option({ icon, title, label, active, onClick }: OptionProps) {
+function Option({ icon, title, label, active, onClick, className }: OptionProps) {
   return (
     <button
       type="button"
@@ -119,6 +186,7 @@ function Option({ icon, title, label, active, onClick }: OptionProps) {
         active
           ? "bg-brand-tonal font-medium text-brand-on-tonal"
           : "text-ink hover:bg-tonal",
+        className,
       )}
     >
       <span className="flex size-5 shrink-0 items-center justify-center [&>svg]:size-5">{icon}</span>

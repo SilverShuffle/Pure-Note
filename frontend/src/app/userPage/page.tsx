@@ -15,6 +15,13 @@ import { UserChip } from "@/components/layout/UserChip";
 import { API_BASE } from "@/lib/config";
 import { getToken } from "@/lib/auth";
 import type { ContentItem } from "@/lib/contentTypes";
+import {
+  type Collection,
+  GENERAL_FILTER,
+  collectionFilter,
+  isCollectionFilter,
+  matchesCollection,
+} from "@/lib/collections";
 
 // Modal state: closed, creating, or editing a specific item.
 type Editor = { mode: "closed" } | { mode: "create" } | { mode: "edit"; item: ContentItem };
@@ -24,6 +31,7 @@ function UserBoard() {
   const [shareContentType, setShareContentType] = useState<"public" | "private">("private");
   const [openShareContent, setOpenShareContent] = useState(false);
   const [contentList, setContentList] = useState<ContentItem[]>([]);
+  const [collections, setCollections] = useState<Collection[]>([]);
   const [selectedType, setSelectedType] = useState("All Content");
   const [shareContentHash, setShareContentHash] = useState("");
   const [sidebarOpen, setSidebarOpen] = useState(true);
@@ -54,9 +62,80 @@ function UserBoard() {
     }
   };
 
+  const fetchCollections = async () => {
+    try {
+      const { data } = await axios.get<Collection[]>(`${API_BASE}/collections`, {
+        headers: { Authorization: token },
+      });
+      setCollections(data);
+    } catch {
+      // Collections are optional: the board still works (everything lands in General) without them.
+    }
+  };
+
   useEffect(() => {
     fetchContent();
+    fetchCollections();
   }, []);
+
+  const byName = (a: Collection, b: Collection) => a.name.localeCompare(b.name);
+  const errorMessage = (e: unknown, fallback: string) =>
+    (axios.isAxiosError(e) ? e.response?.data?.message : undefined) || fallback;
+
+  /** Used by the Add/Edit modal's dropdown. Rejects so the dropdown can show the server's message. */
+  const createCollection = async (name: string) => {
+    const { data } = await axios.post<{ collection: Collection }>(
+      `${API_BASE}/collections`,
+      { name },
+      { headers: { Authorization: token } },
+    );
+    setCollections((list) => [...list, data.collection].sort(byName));
+    return data.collection;
+  };
+
+  const collectionsNav = {
+    items: collections,
+    onCreate: async () => {
+      const name = prompt("Name your new collection")?.trim();
+      if (!name) return;
+      try {
+        const created = await createCollection(name);
+        setSelectedType(collectionFilter(created._id));
+      } catch (e) {
+        alert(errorMessage(e, "Collection could not be created"));
+      }
+    },
+    onRename: async (c: Collection) => {
+      const name = prompt("Rename collection", c.name)?.trim();
+      if (!name || name === c.name) return;
+      try {
+        const { data } = await axios.put<{ collection: Collection }>(
+          `${API_BASE}/collections/${c._id}`,
+          { name },
+          { headers: { Authorization: token } },
+        );
+        setCollections((list) => list.map((x) => (x._id === c._id ? data.collection : x)).sort(byName));
+      } catch (e) {
+        alert(errorMessage(e, "Collection could not be renamed"));
+      }
+    },
+    onDelete: async (c: Collection) => {
+      if (!confirm(`Delete the collection "${c.name}"? Its content is kept and moves to General unless it is in another collection.`))
+        return;
+      try {
+        await axios.delete(`${API_BASE}/collections/${c._id}`, { headers: { Authorization: token } });
+        setCollections((list) => list.filter((x) => x._id !== c._id));
+        // Mirror the server: drop the id from items so ones with no collection left show up in General.
+        const strip = (list: ContentItem[]) =>
+          list.map((i) => (i.collections?.includes(c._id) ? { ...i, collections: i.collections.filter((id) => id !== c._id) } : i));
+        setContentList(strip);
+        setSearchResults(strip);
+        setSelectedType((cur) => (cur === collectionFilter(c._id) ? "All Content" : cur));
+      } catch (e) {
+        alert(errorMessage(e, "Collection could not be deleted"));
+      }
+    },
+  };
 
   const checkPublicPrivate = async () => {
     try {
@@ -99,11 +178,20 @@ function UserBoard() {
     if (isMobile) setSidebarOpen(false);
   };
 
+  const inCollectionView = isCollectionFilter(selectedType);
+  const viewTitle = !inCollectionView
+    ? filterLabel(selectedType)
+    : selectedType === GENERAL_FILTER
+      ? "General"
+      : (collections.find((c) => collectionFilter(c._id) === selectedType)?.name ?? "Collection");
+
   const displayContent = isSearchActive
     ? searchResults
     : selectedType === "All Content"
       ? contentList
-      : contentList.filter((item) => matchesFilter(item, selectedType));
+      : inCollectionView
+        ? contentList.filter((item) => matchesCollection(item, selectedType))
+        : contentList.filter((item) => matchesFilter(item, selectedType));
 
   const emptyState = isSearchActive
     ? { title: "No search results found", subtitle: "Try adjusting your search terms or search for different content." }
@@ -112,7 +200,9 @@ function UserBoard() {
         subtitle:
           selectedType === "All Content"
             ? "Start by adding some content to your brain!"
-            : `No ${filterLabel(selectedType)} content found. Try adding some!`,
+            : inCollectionView
+              ? `Nothing in ${viewTitle} yet. Pick it in the Collection dropdown when you add content.`
+              : `No ${filterLabel(selectedType)} content found. Try adding some!`,
       };
 
   return (
@@ -123,7 +213,8 @@ function UserBoard() {
         sidebarOpen={sidebarOpen}
         setSidebarOpen={setSidebarOpen}
         isMobile={isMobile}
-        title={filterLabel(selectedType)}
+        title={viewTitle}
+        collectionsNav={collectionsNav}
         count={displayContent.length}
         isSearchActive={isSearchActive}
         onSearchResults={(results: ContentItem[]) => {
@@ -182,6 +273,8 @@ function UserBoard() {
           initial={editor.mode === "edit" ? editor.item : null}
           onClose={() => setEditor({ mode: "closed" })}
           onSaved={handleSaved}
+          collections={collections}
+          onCreateCollection={createCollection}
         />
       )}
 
