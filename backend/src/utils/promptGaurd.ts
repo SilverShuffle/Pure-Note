@@ -17,9 +17,8 @@ const INJECTION_PATTERNS = [
 ];
 
 export function sanitizeQuery(raw: unknown): string {
-  // eslint-disable-next-line no-control-regex
   const q = String(raw ?? "")
-    .replace(/[\u0000-\u001F\u007F]/g, " ")
+    .replace(/\p{Cc}/gu, " ")
     .trim();
   if (!q) throw new AppError(400, "Query is required");
   if (q.length > MAX_QUERY_LEN)
