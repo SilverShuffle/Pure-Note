@@ -1,114 +1,102 @@
-import { useEffect } from "react";
-// import type { ReactElement } from "react";
-import { DeleteIcon } from "../../icons/DeleteIcon";
-import { RedirectIcon } from "../../icons/Redirect";
+"use client";
 
-declare global {
-  interface Window {
-    instgrm?: any; 
-  }
-}
+import { useState } from "react";
+import { Pencil, Trash2 } from "lucide-react";
+import { ContentPreview } from "@/components/content/ContentPreview";
+import { ContentViewer } from "@/components/content/ContentViewer";
+import { type ContentItem, getContentType } from "@/lib/contentTypes";
+import { hostname, isHttpUrl } from "@/lib/embedUrls";
 
 interface CardProps {
-  startIcon: any;
-  title: string;
-  type: "Youtube" | "Twitter" | "Instagram" | "Notes" | "Link" | "Music";
-  link: string;
-  onClickDelete?: () => void;
+  item: ContentItem;
+  onEdit?: (item: ContentItem) => void;
+  onDelete?: (item: ContentItem) => void;
 }
 
-export const Card = (props: CardProps) => {
-  const getYoutubeEmbedUrl = (url: string) => {
-    try {
-      const urlObj = new URL(url);
-      let videoId = "";
+const actionBtn =
+  "inline-flex size-8 items-center justify-center rounded-full text-ink-soft transition-colors hover:bg-tonal hover:text-ink";
 
-      if (urlObj.hostname === "youtu.be") {
-        videoId = urlObj.pathname.slice(1);
-      } else if (
-        urlObj.hostname === "www.youtube.com" ||
-        urlObj.hostname === "youtube.com"
-      ) {
-        videoId = urlObj.searchParams.get("v") || "";
-      }
+const shortDate = (iso?: string) =>
+  iso ? new Date(iso).toLocaleDateString(undefined, { month: "short", day: "numeric" }) : null;
 
-      return videoId ? `https://www.youtube.com/embed/${videoId}` : url;
-    } catch {
-      return url;
-    }
-  };
+export function Card({ item, onEdit, onDelete }: CardProps) {
+  const [viewing, setViewing] = useState(false);
+  const def = getContentType(item.type);
+  const link = isHttpUrl(item.link) ? item.link : undefined;
 
-  useEffect(() => {
-    if (props.type === "Instagram") {
-      const scriptId = "instagram-embed";
-      if (!document.getElementById(scriptId)) {
-        const script = document.createElement("script");
-        script.id = scriptId;
-        script.src = "https://www.instagram.com/embed.js";
-        script.async = true;
-        document.body.appendChild(script);
-      } else {
-        window?.instgrm?.Embeds?.process?.();
-      }
-    }
-  }, [props.type, props.link]);
+  // Plain links go straight to the site; everything else opens the in-app viewer.
+  const open = () =>
+    def.type === "Link" && link
+      ? window.open(link, "_blank", "noopener,noreferrer")
+      : setViewing(true);
+
+  const meta = [
+    def.type === "Link" && link ? hostname(link) : null,
+    shortDate(item.createdAt),
+  ].filter(Boolean);
 
   return (
-    <div className="bg-white rounded-xl shadow-md border border-gray-200 hover:shadow-lg hover:scale-[1.02] transition-all duration-300 ease-out will-change-transform overflow-hidden w-full max-w-sm mx-auto">
-      {/* Card Header */}
-      <div className="flex items-center justify-between gap-3 p-4">
-        <div className="flex items-center gap-2 min-w-0 flex-1">
-          {props.startIcon}
-          <span className="font-semibold text-gray-800 truncate">
-            {props.title}
-          </span>
+    <article className="group flex min-w-0 flex-col overflow-hidden rounded-3xl bg-surface shadow-g1 transition-shadow duration-300 hover:shadow-g2">
+      <button
+        type="button"
+        onClick={open}
+        className="block w-full text-left"
+        aria-label={`Open ${item.title}`}
+      >
+        <ContentPreview item={item} def={def} />
+      </button>
+
+      <div className="flex items-start gap-2 px-5 pb-4 pt-4">
+        <div className="min-w-0 flex-1">
+          <h3
+            className="line-clamp-2 text-[15px] font-semibold leading-snug text-ink"
+            title={item.title}
+          >
+            {item.title}
+          </h3>
+          <div className="mt-1.5 flex items-center gap-2 text-xs text-ink-soft">
+            <span className="inline-flex items-center gap-1.5">
+              <span className="size-2 rounded-full" style={{ background: def.accent }} />
+              {def.label}
+            </span>
+            {meta.map((m) => (
+              <span key={m} className="truncate before:mr-2 before:content-['·']">
+                {m}
+              </span>
+            ))}
+          </div>
         </div>
-        
-        <div className="flex gap-2 flex-shrink-0">
-          <RedirectIcon size="md" />
-          {props.onClickDelete && (
-            <div className="hover:bg-red">
-              <DeleteIcon size="md" onClick={props.onClickDelete} />
-            </div>
-          )}
-        </div>
+
+        {/* Actions: revealed on hover/focus with a mouse, always visible on touch screens */}
+        {(onEdit || onDelete) && (
+          <div className="-mr-2 flex shrink-0 opacity-0 transition-opacity focus-within:opacity-100 group-hover:opacity-100 [@media(hover:none)]:opacity-100">
+            {onEdit && (
+              <button
+                type="button"
+                onClick={() => onEdit(item)}
+                aria-label="Edit"
+                title="Edit"
+                className={actionBtn}
+              >
+                <Pencil className="size-4" />
+              </button>
+            )}
+            {onDelete && (
+              <button
+                type="button"
+                onClick={() => onDelete(item)}
+                aria-label="Delete"
+                title="Delete"
+                className={`${actionBtn} hover:bg-danger-tonal hover:text-danger`}
+              >
+                <Trash2 className="size-4" />
+              </button>
+            )}
+          </div>
+        )}
       </div>
 
-      {/* Card Content */}
-      {props.type === "Youtube" && (
-        <div className="w-full aspect-video rounded-lg overflow-hidden bg-gray-100 mt-4">
-          <iframe
-            className="w-full h-full"
-            src={getYoutubeEmbedUrl(props.link)}
-            allowFullScreen
-            title={props.title}
-            loading="lazy"
-          />
-        </div>
-      )}
-
-      {props.type === "Twitter" && (
-        <blockquote className="twitter-tweet mt-4" data-width="100%">
-          <a href={props.link}></a>
-        </blockquote>
-      )}
-
-      {props.type === "Instagram" && (
-        <div className="w-full overflow-hidden rounded-lg mt-4">
-          <blockquote
-            className="instagram-media"
-            data-instgrm-permalink={props.link.split("?")[0]}
-            data-instgrm-version="14"
-            style={{
-              background: "#FFF",
-              border: 0,
-              margin: 0,
-              width: "100%",
-              maxWidth: "100%",
-            }}
-          />
-        </div>
-      )}
-    </div>
+      {viewing && <ContentViewer item={item} def={def} onClose={() => setViewing(false)} />}
+    </article>
   );
-};
+}

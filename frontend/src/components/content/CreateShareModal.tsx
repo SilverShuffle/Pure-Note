@@ -1,141 +1,215 @@
-import { useState, useEffect } from "react";
+"use client";
+
+import { useState } from "react";
 import axios from "axios";
-import { CrossIcon } from "../../icons/CrossIcon";
+import { Check, Copy, Globe, Lock, Users } from "lucide-react";
+import type { ReactNode } from "react";
 import { Button } from "../ui/Button";
-import { CopyIcon } from "../../icons/CopyIcon";
-import { CopiedIcon } from "../../icons/CopiedIcon";
-import { API_BASE } from "../../lib/config";
-import { SHARE_URL } from "../../lib/config";
+import { Modal } from "../ui/Modal";
+import { TextField } from "../ui/Field";
+import { ShareUserPicker } from "./ShareUserPicker";
+import { API_BASE, SHARE_URL } from "../../lib/config";
 import { getToken } from "../../lib/auth";
+import { cn } from "../../lib/cn";
+import {
+  type BrainVisibility,
+  PRIVATE_STATUS,
+  type ShareableUser,
+  type ShareStatus,
+} from "../../lib/brainSharing";
 
 interface CreateShareModalProps {
   open: boolean;
-  type: "public" | "private";
+  /** What is saved on the server right now. */
+  status: ShareStatus;
   onCloseShare: () => void;
-  onUpdateType: (newMode: "public" | "private") => void;
-  existingHash?: string;
+  /** Called with the new saved state after every successful change. */
+  onUpdate: (status: ShareStatus) => void;
 }
 
-export function CreateShareModal({
-  open,
-  type,
-  onCloseShare,
-  onUpdateType,
-  existingHash,
-}: CreateShareModalProps) {
+const OPTIONS: { value: BrainVisibility; label: string; icon: ReactNode; blurb: string }[] = [
+  { value: "private", label: "Private", icon: <Lock />, blurb: "Only you can see your brain." },
+  {
+    value: "shared",
+    label: "Shared",
+    icon: <Users />,
+    blurb:
+      "Only the people you pick can open it. They need to be logged in. It isn't listed in the Public Vault.",
+  },
+  {
+    value: "public",
+    label: "Public",
+    icon: <Globe />,
+    blurb: "Anyone with the link can view and search it, and it shows up in the Public Vault.",
+  },
+];
+
+const sameIds = (a: ShareableUser[], b: ShareableUser[]) =>
+  a.length === b.length && a.every((u) => b.some((v) => v._id === u._id));
+
+const errorText = (e: unknown, fallback: string) =>
+  (axios.isAxiosError(e) ? e.response?.data?.message : undefined) || fallback;
+
+export function CreateShareModal({ open, status, onCloseShare, onUpdate }: CreateShareModalProps) {
   const token = getToken();
-  const [url, setUrl] = useState("None");
-  const [copiedIcon, setCopiedIcon] = useState(false);
-  const [brainType, setBrainType] = useState(type);
-  const [brainName, setBrainName] = useState("");
+  const [mode, setMode] = useState<BrainVisibility>(status.type);
+  const [brainName, setBrainName] = useState(status.brainName);
+  const [recipients, setRecipients] = useState<ShareableUser[]>(status.sharedWith);
+  const [copied, setCopied] = useState(false);
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState("");
 
-  useEffect(() => {
-    if (type === "public" && existingHash) {
-      setUrl(`${SHARE_URL}/brain/${existingHash}`);
+  const name = brainName.trim();
+  const link = status.hash ? `${SHARE_URL}/brain/${status.hash}` : "";
+  const showLink = mode !== "private" && status.type === mode;
+  const active = OPTIONS.find((o) => o.value === mode)!;
+
+  const unchanged =
+    status.type === mode &&
+    status.brainName === name &&
+    (mode !== "shared" || sameIds(status.sharedWith, recipients));
+  const missing =
+    mode === "private"
+      ? ""
+      : !name
+        ? "Give your brain a name."
+        : mode === "shared" && recipients.length === 0
+          ? "Pick at least one person."
+          : "";
+
+  const run = async (action: () => Promise<ShareStatus>, failed: string) => {
+    setSaving(true);
+    setError("");
+    try {
+      onUpdate(await action());
+      setCopied(false);
+    } catch (e) {
+      setError(errorText(e, failed));
+    } finally {
+      setSaving(false);
     }
-    setBrainType(type);
-  }, []);
-
-  const handleCopy = () => {
-    navigator.clipboard.writeText(url);
-    setCopiedIcon(true);
   };
 
-  const shareBrain = async () => {
-    try {
-      const { data } = await axios.post(
+  const save = () =>
+    run(async () => {
+      const { data } = await axios.post<ShareStatus>(
         `${API_BASE}/brain/share`,
-        { brainName },
         {
-          headers: { Authorization: token },
+          brainName: name,
+          visibility: mode,
+          sharedWith: mode === "shared" ? recipients.map((u) => u._id) : [],
         },
+        { headers: { Authorization: token } },
       );
-      //@ts-ignore
-      const shareURL = `${SHARE_URL}/brain/${data.hash}`;
-      setUrl(shareURL);
-      setBrainType("public");
-      setCopiedIcon(false);
-      onUpdateType("public");
-    } catch (error) {
-      console.error("Share failed", error);
-    }
+      return data;
+    }, "Could not save sharing settings");
+
+  const makePrivate = () =>
+    run(async () => {
+      await axios.delete(`${API_BASE}/brain/unshare`, { headers: { Authorization: token } });
+      return PRIVATE_STATUS;
+    }, "Could not make your brain private");
+
+  const copy = () => {
+    navigator.clipboard.writeText(link);
+    setCopied(true);
   };
 
-  const unShareBrain = async () => {
-    try {
-      await axios.delete(`${API_BASE}/brain/unshare`, {
-        headers: { Authorization: token },
-      });
-      setBrainType("private");
-      setUrl("");
-      setCopiedIcon(false);
-      onUpdateType("private");
-    } catch (error) {
-      console.error("Unshare failed", error);
-    }
-  };
+  const actionLabel =
+    status.type === mode ? "Save changes" : mode === "shared" ? "Share brain" : "Make public";
 
   return (
-    <div>
-      {open && (
+    <Modal open={open} onClose={onCloseShare} title="Share your brain" widthClass="max-w-lg">
+      <div className="space-y-5">
         <div
-          className="w-screen h-screen bg-slate-500 fixed top-0 left-0 bg-opacity-60 flex justify-center items-center"
-          onClick={onCloseShare}
+          role="radiogroup"
+          aria-label="Who can see your brain"
+          className="grid grid-cols-3 gap-1 rounded-full bg-tonal p-1"
         >
-          <div
-            className="flex flex-col justify-between bg-white opacity-100 p-4 rounded-lg shadow-lg"
-            onClick={(e) => e.stopPropagation()}
-          >
-            <div className="flex justify-end">
-              <CrossIcon size="lg" onClick={onCloseShare} />
-            </div>
-
-            {brainType === "public" && (
-              <div>
-                <div className="flex justify-center text-lg pb-2">Share Brain</div>
-
-                <div className="flex">
-                  <input className="px-4 pt-2 border rounded m-2" value={url} readOnly />
-                  <div className="flex justify-center p-3">
-                    <Button
-                      startIcon={copiedIcon ? <CopiedIcon size="lg" /> : <CopyIcon size="lg" />}
-                      variant="primary"
-                      size="sm"
-                      onClick={handleCopy}
-                      text={copiedIcon ? "Copied" : "Copy"}
-                    />
-                  </div>
-                </div>
-
-                <div className="flex items-center justify-center">
-                  <Button
-                    variant="primary"
-                    size="sm"
-                    onClick={unShareBrain}
-                    text={"Unshare Brain"}
-                  />
-                </div>
-              </div>
-            )}
-
-            {brainType === "private" && (
-              <div>
-                <div className="flex justify-center pb-3">
-                  <input
-                    className="px-4 pt-2 border rounded m-2"
-                    placeholder="Enter Brain Name"
-                    value={brainName}
-                    onChange={(e) => setBrainName(e.target.value)}
-                  />
-                </div>
-                <div className="flex items-center justify-center">
-                  <Button variant="primary" size="sm" onClick={shareBrain} text={"Share Brain"} />
-                </div>
-              </div>
-            )}
-          </div>
+          {OPTIONS.map((o) => (
+            <button
+              key={o.value}
+              type="button"
+              role="radio"
+              aria-checked={mode === o.value}
+              onClick={() => {
+                setMode(o.value);
+                setError("");
+              }}
+              className={cn(
+                "inline-flex h-10 items-center justify-center gap-2 rounded-full text-sm font-medium transition-colors [&>svg]:size-4",
+                mode === o.value ? "bg-surface text-ink shadow-g1" : "text-ink-soft hover:text-ink",
+              )}
+            >
+              {o.icon}
+              {o.label}
+            </button>
+          ))}
         </div>
-      )}
-    </div>
+
+        <p className="text-sm text-ink-soft">{active.blurb}</p>
+
+        {mode !== "private" && (
+          <TextField
+            label="Brain name"
+            placeholder="Enter brain name"
+            value={brainName}
+            maxLength={80}
+            onChange={(e) => setBrainName(e.target.value)}
+          />
+        )}
+
+        {mode === "shared" && <ShareUserPicker selected={recipients} onChange={setRecipients} />}
+
+        {showLink && (
+          <div className="flex items-end gap-2">
+            <div className="min-w-0 flex-1">
+              <TextField
+                label={mode === "shared" ? "Link (only picked users can open it)" : "Public link"}
+                value={link}
+                readOnly
+                onFocus={(e) => e.currentTarget.select()}
+              />
+            </div>
+            <Button
+              startIcon={copied ? <Check /> : <Copy />}
+              variant="primary"
+              size="lg"
+              onClick={copy}
+              text={copied ? "Copied" : "Copy"}
+            />
+          </div>
+        )}
+
+        {(error || missing) && (
+          <p
+            className={cn("text-sm", error ? "text-danger" : "text-ink-soft")}
+            role={error ? "alert" : undefined}
+          >
+            {error || missing}
+          </p>
+        )}
+
+        <div className="flex justify-end">
+          {mode === "private" ? (
+            status.type !== "private" && (
+              <Button
+                variant="danger"
+                onClick={makePrivate}
+                disabled={saving}
+                text="Stop sharing"
+              />
+            )
+          ) : (
+            <Button
+              variant="primary"
+              onClick={save}
+              disabled={saving || unchanged || !!missing}
+              text={saving ? "Saving…" : actionLabel}
+            />
+          )}
+        </div>
+      </div>
+    </Modal>
   );
 }
