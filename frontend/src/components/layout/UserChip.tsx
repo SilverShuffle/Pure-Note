@@ -17,7 +17,9 @@ export function UserChip() {
       className="flex items-center gap-2 rounded-full py-1 pl-1 pr-1 transition-colors hover:bg-tonal md:pr-3"
     >
       <UserAvatar name={name} src={user.avatarUrl} className="size-8" />
-      <span className="hidden max-w-[10rem] truncate text-sm font-medium text-ink md:inline">{name}</span>
+      <span className="hidden max-w-[10rem] truncate text-sm font-medium text-ink md:inline">
+        {name}
+      </span>
     </Link>
   );
 }

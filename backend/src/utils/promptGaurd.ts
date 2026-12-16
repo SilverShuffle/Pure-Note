@@ -18,16 +18,22 @@ const INJECTION_PATTERNS = [
 
 export function sanitizeQuery(raw: unknown): string {
   // eslint-disable-next-line no-control-regex
-  const q = String(raw ?? "").replace(/[\u0000-\u001F\u007F]/g, " ").trim();
+  const q = String(raw ?? "")
+    .replace(/[\u0000-\u001F\u007F]/g, " ")
+    .trim();
   if (!q) throw new AppError(400, "Query is required");
-  if (q.length > MAX_QUERY_LEN) throw new AppError(400, `Query too long (max ${MAX_QUERY_LEN} chars)`);
+  if (q.length > MAX_QUERY_LEN)
+    throw new AppError(400, `Query too long (max ${MAX_QUERY_LEN} chars)`);
   if (INJECTION_PATTERNS.some((p) => p.test(q))) throw new AppError(400, "Query rejected");
   return q;
 }
 
 /** Stops stored content or the query from closing our delimiter tags. */
 export const escapeForPrompt = (s: unknown, max = MAX_DOC_LEN) =>
-  String(s ?? "").slice(0, max).replace(/</g, "‹").replace(/>/g, "›");
+  String(s ?? "")
+    .slice(0, max)
+    .replace(/</g, "‹")
+    .replace(/>/g, "›");
 
 export const newCanary = () => `CANARY-${crypto.randomBytes(6).toString("hex")}`;
 

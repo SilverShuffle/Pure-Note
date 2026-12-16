@@ -19,7 +19,11 @@ interface ShareUserPickerProps {
 export function ShareUserPicker({ selected, onChange }: ShareUserPickerProps) {
   const [query, setQuery] = useState("");
   // The query the latest response belongs to. While it differs from `query`, we are loading.
-  const [result, setResult] = useState<{ query: string; users: ShareableUser[]; failed: boolean } | null>(null);
+  const [result, setResult] = useState<{
+    query: string;
+    users: ShareableUser[];
+    failed: boolean;
+  } | null>(null);
   const users = result?.users ?? [];
   const state = result?.query !== query ? "loading" : result.failed ? "error" : "ready";
 
@@ -49,7 +53,9 @@ export function ShareUserPicker({ selected, onChange }: ShareUserPickerProps) {
 
   const selectedIds = new Set(selected.map((u) => u._id));
   const toggle = (user: ShareableUser) =>
-    onChange(selectedIds.has(user._id) ? selected.filter((s) => s._id !== user._id) : [...selected, user]);
+    onChange(
+      selectedIds.has(user._id) ? selected.filter((s) => s._id !== user._id) : [...selected, user],
+    );
 
   return (
     <div className="space-y-3">
@@ -83,8 +89,14 @@ export function ShareUserPicker({ selected, onChange }: ShareUserPickerProps) {
         onChange={(e) => setQuery(e.target.value)}
       />
 
-      <div className="max-h-56 overflow-y-auto rounded-xl border border-line" role="group" aria-label="People">
-        {state === "loading" && <p className="px-4 py-6 text-center text-sm text-ink-soft">Loading people…</p>}
+      <div
+        className="max-h-56 overflow-y-auto rounded-xl border border-line"
+        role="group"
+        aria-label="People"
+      >
+        {state === "loading" && (
+          <p className="px-4 py-6 text-center text-sm text-ink-soft">Loading people…</p>
+        )}
         {state === "error" && (
           <p className="px-4 py-6 text-center text-sm text-danger" role="alert">
             Could not load users. Try again.
@@ -109,7 +121,9 @@ export function ShareUserPicker({ selected, onChange }: ShareUserPickerProps) {
               >
                 <UserAvatar name={userLabel(u)} src={u.avatarUrl} />
                 <span className="min-w-0 flex-1">
-                  <span className="block truncate text-sm font-medium text-ink">{userLabel(u)}</span>
+                  <span className="block truncate text-sm font-medium text-ink">
+                    {userLabel(u)}
+                  </span>
                   <span className="block truncate text-xs text-ink-soft">@{u.username}</span>
                 </span>
                 <span

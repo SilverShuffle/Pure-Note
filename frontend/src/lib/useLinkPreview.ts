@@ -46,7 +46,9 @@ function fetchPreview(link: string): Promise<LinkPreview> {
   const promise = (async () => {
     await acquire();
     try {
-      const { data } = await axios.get<LinkPreview>(`${API_BASE}/preview`, { params: { url: link } });
+      const { data } = await axios.get<LinkPreview>(`${API_BASE}/preview`, {
+        params: { url: link },
+      });
       // Only remember definite answers; "unknown" is retried next time the card mounts.
       if (data.status !== "unknown") resolved.set(link, data);
       return data;

@@ -8,10 +8,20 @@ const TABS = [
 ];
 
 /** Segmented filter shown only inside the YouTube section. */
-export function YouTubeTabs({ selected, onSelect }: { selected: string; onSelect: (value: string) => void }) {
+export function YouTubeTabs({
+  selected,
+  onSelect,
+}: {
+  selected: string;
+  onSelect: (value: string) => void;
+}) {
   if (!TABS.some((t) => t.value === selected)) return null;
   return (
-    <div role="group" aria-label="YouTube filter" className="mb-5 inline-flex gap-1 rounded-full bg-tonal p-1">
+    <div
+      role="group"
+      aria-label="YouTube filter"
+      className="mb-5 inline-flex gap-1 rounded-full bg-tonal p-1"
+    >
       {TABS.map((t) => (
         <button
           key={t.value}
@@ -20,7 +30,9 @@ export function YouTubeTabs({ selected, onSelect }: { selected: string; onSelect
           onClick={() => onSelect(t.value)}
           className={cn(
             "rounded-full px-4 py-1.5 text-sm transition-colors",
-            selected === t.value ? "bg-surface font-medium text-ink shadow-g1" : "text-ink-soft hover:text-ink",
+            selected === t.value
+              ? "bg-surface font-medium text-ink shadow-g1"
+              : "text-ink-soft hover:text-ink",
           )}
         >
           {t.label}

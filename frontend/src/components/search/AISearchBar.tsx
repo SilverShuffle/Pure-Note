@@ -136,7 +136,7 @@ const AISearchBar: React.FC<AISearchBarProps> = ({ hash }) => {
           <Button
             variant="primary"
             size="lg"
-           
+
             onClick={handleSearch}
             disabled={isSearching || !searchQuery.trim()}
             startIcon={isSearching ? <Loader2 className="animate-spin" /> : <Search />}

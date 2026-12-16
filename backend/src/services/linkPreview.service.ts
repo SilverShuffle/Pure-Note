@@ -40,10 +40,14 @@ function youtubeId(url: string): string | null {
 }
 
 const tweetId = (url: string) =>
-  url.match(/^https?:\/\/(?:www\.|mobile\.)?(?:twitter|x)\.com\/[^/]+\/status(?:es)?\/(\d+)/i)?.[1] ?? null;
+  url.match(
+    /^https?:\/\/(?:www\.|mobile\.)?(?:twitter|x)\.com\/[^/]+\/status(?:es)?\/(\d+)/i,
+  )?.[1] ?? null;
 
 function instagramPermalink(url: string): string | null {
-  const m = url.match(/^https?:\/\/(?:www\.)?instagram\.com\/(?:[\w.]+\/)?(p|reel|reels|tv)\/([\w-]+)/i);
+  const m = url.match(
+    /^https?:\/\/(?:www\.)?instagram\.com\/(?:[\w.]+\/)?(p|reel|reels|tv)\/([\w-]+)/i,
+  );
   if (!m) return null;
   const kind = m[1].toLowerCase() === "reels" ? "reel" : m[1].toLowerCase();
   return `https://www.instagram.com/${kind}/${m[2]}/`;
@@ -55,7 +59,9 @@ const safeImage = (value: unknown): string | null => {
   if (typeof value !== "string") return null;
   try {
     const u = new URL(value);
-    const ok = u.protocol === "https:" && IMAGE_HOSTS.some((h) => u.hostname === h || u.hostname.endsWith(`.${h}`));
+    const ok =
+      u.protocol === "https:" &&
+      IMAGE_HOSTS.some((h) => u.hostname === h || u.hostname.endsWith(`.${h}`));
     return ok ? u.toString() : null;
   } catch {
     return null;
@@ -99,7 +105,8 @@ async function twitter(id: string): Promise<LinkPreview> {
       const data = (await res.json()) as FxResponse;
       if (data.code === 404) return { status: "gone", thumbnail: null };
       const media = data.tweet?.media;
-      const thumbnail = safeImage(media?.photos?.[0]?.url) ?? safeImage(media?.videos?.[0]?.thumbnail_url);
+      const thumbnail =
+        safeImage(media?.photos?.[0]?.url) ?? safeImage(media?.videos?.[0]?.thumbnail_url);
       return { status: "ok", thumbnail };
     }
   } catch {
@@ -133,7 +140,10 @@ async function instagram(permalink: string): Promise<LinkPreview> {
     }
 
     // No token / token failed: read the og:image that Instagram serves to link-preview bots.
-    const res = await get(permalink, { "User-Agent": "facebookexternalhit/1.1", Accept: "text/html" });
+    const res = await get(permalink, {
+      "User-Agent": "facebookexternalhit/1.1",
+      Accept: "text/html",
+    });
     if (res.status === 404) return { status: "gone", thumbnail: null };
     if (!res.ok) return UNKNOWN;
     const html = (await res.text()).slice(0, 200_000);

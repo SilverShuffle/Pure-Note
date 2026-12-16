@@ -47,7 +47,13 @@ export function ContentViewer({
       }
     >
       {link && yt && (
-        <div className={yt.isShort ? "mx-auto aspect-[9/16] h-[70vh] overflow-hidden rounded-2xl" : "aspect-video overflow-hidden rounded-2xl"}>
+        <div
+          className={
+            yt.isShort
+              ? "mx-auto aspect-[9/16] h-[70vh] overflow-hidden rounded-2xl"
+              : "aspect-video overflow-hidden rounded-2xl"
+          }
+        >
           <YoutubeEmbed link={link} title={item.title} autoplay />
         </div>
       )}
@@ -55,7 +61,9 @@ export function ContentViewer({
       {link && def.embed === "instagram" && <InstagramEmbed link={link} />}
 
       {item.description && (
-        <p className={`whitespace-pre-wrap leading-relaxed text-ink ${def.embed ? "mt-4 text-sm text-ink-soft" : "text-[15px]"}`}>
+        <p
+          className={`whitespace-pre-wrap leading-relaxed text-ink ${def.embed ? "mt-4 text-sm text-ink-soft" : "text-[15px]"}`}
+        >
           {item.description}
         </p>
       )}

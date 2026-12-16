@@ -25,7 +25,14 @@ const config = {
         success: token("success"),
       },
       fontFamily: {
-        sans: ["-apple-system", "BlinkMacSystemFont", "var(--font-sans)", "ui-sans-serif", "system-ui", "sans-serif"],
+        sans: [
+          "-apple-system",
+          "BlinkMacSystemFont",
+          "var(--font-sans)",
+          "ui-sans-serif",
+          "system-ui",
+          "sans-serif",
+        ],
       },
       boxShadow: {
         g1: "0 1px 2px rgb(0 0 0 / 0.06), 0 2px 8px rgb(0 0 0 / 0.04)",

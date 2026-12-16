@@ -1,7 +1,17 @@
 import mongoose, { model, Schema } from "mongoose";
 
 /** Single source of truth for allowed types. Adding a type = add it here + in frontend/src/lib/contentTypes.tsx */
-export const CONTENT_TYPES = ["Notes", "Twitter", "Youtube", "Instagram", "Music", "LinkedIn", "Threads", "Snapchat", "Link"] as const;
+export const CONTENT_TYPES = [
+  "Notes",
+  "Twitter",
+  "Youtube",
+  "Instagram",
+  "Music",
+  "LinkedIn",
+  "Threads",
+  "Snapchat",
+  "Link",
+] as const;
 export type ContentType = (typeof CONTENT_TYPES)[number];
 
 /** What the scraper found at the link. Kept apart from what the user typed. */

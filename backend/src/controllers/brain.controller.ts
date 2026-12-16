@@ -28,7 +28,8 @@ export async function getShareStatus(req: Request, res: Response) {
 
 export async function shareBrain(req: Request, res: Response) {
   const brainName = String(req.body?.brainName ?? "").trim();
-  if (!brainName || brainName.length > 80) throw new AppError(400, "Brain name must be 1-80 characters");
+  if (!brainName || brainName.length > 80)
+    throw new AppError(400, "Brain name must be 1-80 characters");
 
   const visibility = req.body?.visibility;
   if (!BRAIN_VISIBILITIES.includes(visibility)) throw new AppError(400, "Invalid visibility");
@@ -37,7 +38,11 @@ export async function shareBrain(req: Request, res: Response) {
   if (visibility === "shared") {
     const raw: unknown[] = Array.isArray(req.body.sharedWith) ? req.body.sharedWith : [];
     const ids = [...new Set(raw.map(String))].filter((id) => id !== req.userId);
-    if (!ids.length || ids.length > MAX_RECIPIENTS || !ids.every((id) => /^[a-f\d]{24}$/i.test(id))) {
+    if (
+      !ids.length ||
+      ids.length > MAX_RECIPIENTS ||
+      !ids.every((id) => /^[a-f\d]{24}$/i.test(id))
+    ) {
       throw new AppError(400, `Pick between 1 and ${MAX_RECIPIENTS} people`);
     }
     if ((await UserModel.countDocuments({ _id: { $in: ids } })) !== ids.length) {
@@ -60,17 +65,32 @@ export async function shareBrain(req: Request, res: Response) {
 
 /** Users the owner can pick in the "Shared" option. Never returns emails. */
 export async function listShareableUsers(req: Request, res: Response) {
-  const q = escapeRegex(String(req.query.q ?? "").trim().slice(0, 50));
+  const q = escapeRegex(
+    String(req.query.q ?? "")
+      .trim()
+      .slice(0, 50),
+  );
   const limit = Math.min(Math.max(Math.trunc(Number(req.query.limit)) || 20, 1), 50);
   const match = q
-    ? { $or: [{ username: { $regex: q, $options: "i" } }, { displayName: { $regex: q, $options: "i" } }] }
+    ? {
+        $or: [
+          { username: { $regex: q, $options: "i" } },
+          { displayName: { $regex: q, $options: "i" } },
+        ],
+      }
     : {};
   const users = await UserModel.find({ _id: { $ne: req.userId }, ...match })
     .select(USER_FIELDS)
     .sort({ username: 1 })
     .limit(limit)
     .lean();
-  res.json(users.map((u) => ({ ...u, displayName: u.displayName ?? null, avatarUrl: u.avatarUrl ?? null })));
+  res.json(
+    users.map((u) => ({
+      ...u,
+      displayName: u.displayName ?? null,
+      avatarUrl: u.avatarUrl ?? null,
+    })),
+  );
 }
 
 export async function unshareBrain(req: Request, res: Response) {
@@ -80,7 +100,11 @@ export async function unshareBrain(req: Request, res: Response) {
 
 export async function listPublicBrains(_req: Request, res: Response) {
   // $ne keeps old links that have no stored visibility. Recipient lists are never exposed.
-  res.json(await LinkModel.find({ visibility: { $ne: "shared" } }).select("hash brainName userId").lean());
+  res.json(
+    await LinkModel.find({ visibility: { $ne: "shared" } })
+      .select("hash brainName userId")
+      .lean(),
+  );
 }
 
 export async function getSharedBrain(req: Request, res: Response) {

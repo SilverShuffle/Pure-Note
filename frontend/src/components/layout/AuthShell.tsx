@@ -24,7 +24,9 @@ export function AuthShell({ title, subtitle, children, footer }: AuthShellProps)
 
           {children}
 
-          {footer && <div className="mt-8 space-y-2 text-center text-sm text-ink-soft">{footer}</div>}
+          {footer && (
+            <div className="mt-8 space-y-2 text-center text-sm text-ink-soft">{footer}</div>
+          )}
         </div>
       </main>
     </div>

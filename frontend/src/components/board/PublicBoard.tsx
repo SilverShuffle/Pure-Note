@@ -57,7 +57,9 @@ export default function PublicBoard({ hash, initialName }: { hash: string; initi
         setBrainName(data.brainName.trim());
       }
     } catch (error) {
-      setLoadError((axios.isAxiosError(error) && error.response?.data?.message) || "Error loading this brain");
+      setLoadError(
+        (axios.isAxiosError(error) && error.response?.data?.message) || "Error loading this brain",
+      );
     }
   };
 
@@ -137,10 +139,10 @@ export default function PublicBoard({ hash, initialName }: { hash: string; initi
             loadError
               ? "Check the link, or log in with an account it was shared with."
               : isSearchActive
-              ? "No search results found. Try adjusting your search terms."
-              : selectedType === "All Content"
-                ? "This vault is empty."
-                : `No ${filterLabel(selectedType)} content found in this vault.`
+                ? "No search results found. Try adjusting your search terms."
+                : selectedType === "All Content"
+                  ? "This vault is empty."
+                  : `No ${filterLabel(selectedType)} content found in this vault.`
           }
         />
       ) : (

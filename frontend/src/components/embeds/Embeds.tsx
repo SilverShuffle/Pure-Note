@@ -9,7 +9,11 @@ declare global {
     twttr?: {
       ready: (cb: (t: NonNullable<Window["twttr"]>) => void) => void;
       widgets: {
-        createTweet: (id: string, el: HTMLElement, opts?: Record<string, unknown>) => Promise<HTMLElement | undefined>;
+        createTweet: (
+          id: string,
+          el: HTMLElement,
+          opts?: Record<string, unknown>,
+        ) => Promise<HTMLElement | undefined>;
       };
     };
     instgrm?: { Embeds: { process: () => void } };
@@ -40,7 +44,15 @@ function Skeleton({ className = "h-full min-h-48" }: { className?: string }) {
   return <div className={`${className} animate-pulse rounded-xl bg-tonal`} aria-hidden />;
 }
 
-export function YoutubeEmbed({ link, title, autoplay = false }: { link: string; title: string; autoplay?: boolean }) {
+export function YoutubeEmbed({
+  link,
+  title,
+  autoplay = false,
+}: {
+  link: string;
+  title: string;
+  autoplay?: boolean;
+}) {
   const info = youtubeInfo(link);
   if (!info) return <LinkFallback link={link} label="Open on YouTube" />;
   // Fills the card's fixed media area; letterboxed on black like the YouTube player.
@@ -79,7 +91,9 @@ export function TwitterEmbed({ link, theme }: { link: string; theme: "light" | "
         () =>
           new Promise<HTMLElement | undefined>((resolve) =>
             window.twttr!.ready((t) =>
-              t.widgets.createTweet(id, el, { theme, dnt: true, align: "center", conversation: "none" }).then(resolve),
+              t.widgets
+                .createTweet(id, el, { theme, dnt: true, align: "center", conversation: "none" })
+                .then(resolve),
             ),
           ),
       )

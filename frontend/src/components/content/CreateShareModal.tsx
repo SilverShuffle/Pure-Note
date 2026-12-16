@@ -33,7 +33,8 @@ const OPTIONS: { value: BrainVisibility; label: string; icon: ReactNode; blurb: 
     value: "shared",
     label: "Shared",
     icon: <Users />,
-    blurb: "Only the people you pick can open it. They need to be logged in. It isn't listed in the Public Vault.",
+    blurb:
+      "Only the people you pick can open it. They need to be logged in. It isn't listed in the Public Vault.",
   },
   {
     value: "public",
@@ -64,7 +65,9 @@ export function CreateShareModal({ open, status, onCloseShare, onUpdate }: Creat
   const active = OPTIONS.find((o) => o.value === mode)!;
 
   const unchanged =
-    status.type === mode && status.brainName === name && (mode !== "shared" || sameIds(status.sharedWith, recipients));
+    status.type === mode &&
+    status.brainName === name &&
+    (mode !== "shared" || sameIds(status.sharedWith, recipients));
   const missing =
     mode === "private"
       ? ""
@@ -112,12 +115,17 @@ export function CreateShareModal({ open, status, onCloseShare, onUpdate }: Creat
     setCopied(true);
   };
 
-  const actionLabel = status.type === mode ? "Save changes" : mode === "shared" ? "Share brain" : "Make public";
+  const actionLabel =
+    status.type === mode ? "Save changes" : mode === "shared" ? "Share brain" : "Make public";
 
   return (
     <Modal open={open} onClose={onCloseShare} title="Share your brain" widthClass="max-w-lg">
       <div className="space-y-5">
-        <div role="radiogroup" aria-label="Who can see your brain" className="grid grid-cols-3 gap-1 rounded-full bg-tonal p-1">
+        <div
+          role="radiogroup"
+          aria-label="Who can see your brain"
+          className="grid grid-cols-3 gap-1 rounded-full bg-tonal p-1"
+        >
           {OPTIONS.map((o) => (
             <button
               key={o.value}
@@ -174,7 +182,10 @@ export function CreateShareModal({ open, status, onCloseShare, onUpdate }: Creat
         )}
 
         {(error || missing) && (
-          <p className={cn("text-sm", error ? "text-danger" : "text-ink-soft")} role={error ? "alert" : undefined}>
+          <p
+            className={cn("text-sm", error ? "text-danger" : "text-ink-soft")}
+            role={error ? "alert" : undefined}
+          >
             {error || missing}
           </p>
         )}
@@ -182,7 +193,12 @@ export function CreateShareModal({ open, status, onCloseShare, onUpdate }: Creat
         <div className="flex justify-end">
           {mode === "private" ? (
             status.type !== "private" && (
-              <Button variant="danger" onClick={makePrivate} disabled={saving} text="Stop sharing" />
+              <Button
+                variant="danger"
+                onClick={makePrivate}
+                disabled={saving}
+                text="Stop sharing"
+              />
             )
           ) : (
             <Button

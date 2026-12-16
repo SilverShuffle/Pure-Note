@@ -21,7 +21,10 @@ export function useCurrentUser() {
     if (!token) return;
     const controller = new AbortController();
     axios
-      .get<CurrentUser>(`${API_BASE}/me`, { headers: { Authorization: token }, signal: controller.signal })
+      .get<CurrentUser>(`${API_BASE}/me`, {
+        headers: { Authorization: token },
+        signal: controller.signal,
+      })
       .then(({ data }) => setUser(data))
       .catch(() => setUser(null));
     return () => controller.abort();

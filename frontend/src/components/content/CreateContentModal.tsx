@@ -36,7 +36,9 @@ export function CreateContentModal({
   const isEdit = Boolean(initial);
   const [title, setTitle] = useState(initial?.title ?? "");
   const [link, setLink] = useState(initial?.link ?? "");
-  const [description, setDescription] = useState(initial?.userDescription ?? initial?.description ?? "");
+  const [description, setDescription] = useState(
+    initial?.userDescription ?? initial?.description ?? "",
+  );
   // Empty = General (the default), so choosing a collection stays optional.
   const [collectionIds, setCollectionIds] = useState<string[]>(initial?.collections ?? []);
   const [saving, setSaving] = useState(false);
@@ -60,7 +62,12 @@ export function CreateContentModal({
 
     setSaving(true);
     setError("");
-    const body = { title: title.trim(), link: link.trim(), description: description.trim(), collectionIds };
+    const body = {
+      title: title.trim(),
+      link: link.trim(),
+      description: description.trim(),
+      collectionIds,
+    };
     const headers = { Authorization: getToken() };
     try {
       if (initial) {
@@ -112,9 +119,7 @@ export function CreateContentModal({
 
         <TextArea
           label={isNote ? "Description" : "Description (optional)"}
-          placeholder={
-            isNote ? "Write your note" : "Add some context to help search find it"
-          }
+          placeholder={isNote ? "Write your note" : "Add some context to help search find it"}
           value={description}
           onChange={(e) => setDescription(e.target.value)}
         />

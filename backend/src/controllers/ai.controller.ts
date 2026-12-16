@@ -7,7 +7,8 @@ import { buildRagMessages } from "../services/prompt.builder";
 import { newCanary, readUserKey, sanitizeQuery } from "../utils/promptGaurd";
 import { AppError } from "../utils/AppError";
 
-const FOLLOW_UP = /\b(it|that one|this one|those|these|them|(first|second|third|last) one|elaborate|more details?)\b|^tell me more\W*$/i;
+const FOLLOW_UP =
+  /\b(it|that one|this one|those|these|them|(first|second|third|last) one|elaborate|more details?)\b|^tell me more\W*$/i;
 
 function readHistory(raw: unknown) {
   return (Array.isArray(raw) ? raw : []).slice(-6).map((t) => ({
@@ -34,7 +35,11 @@ export async function ask(req: Request, res: Response) {
   });
 
   if (!results.length) {
-    res.json({ results, answer: "I couldn't find anything saved that matches. Try other words, or save something first." });
+    res.json({
+      results,
+      answer:
+        "I couldn't find anything saved that matches. Try other words, or save something first.",
+    });
     return;
   }
 

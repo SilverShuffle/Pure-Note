@@ -21,8 +21,10 @@ export async function resolveTargetUserId(req: Request, rawHash?: unknown): Prom
 export async function searchContent(userId: Types.ObjectId, term: string, limit: number) {
   // 1. Semantic search over chunks - needs the "chunk_vector" index on contentchunks
   const hits = await searchChunks(userId, term, 3);
-  const docs = await ContentModel.find({ _id: { $in: hits.map((h) => h.contentId) }, userId })
-    .select("-embedding");
+  const docs = await ContentModel.find({
+    _id: { $in: hits.map((h) => h.contentId) },
+    userId,
+  }).select("-embedding");
   const byId = new Map(docs.map((d) => [d._id.toString(), d]));
   const vectorResults = hits.flatMap((hit) => {
     const doc = byId.get(hit.contentId.toString());

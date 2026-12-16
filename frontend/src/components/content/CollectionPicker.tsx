@@ -21,7 +21,12 @@ interface CollectionPickerProps {
  * Optional "add to collection" dropdown. Opens inline (not as a floating popover) so it
  * can't be clipped by the modal's scroll area.
  */
-export function CollectionPicker({ collections, value, onChange, onCreate }: CollectionPickerProps) {
+export function CollectionPicker({
+  collections,
+  value,
+  onChange,
+  onCreate,
+}: CollectionPickerProps) {
   const [open, setOpen] = useState(false);
   const [mode, setMode] = useState<Mode>(value.length > 1 ? "multiple" : "single");
   const [newName, setNewName] = useState("");
@@ -94,14 +99,25 @@ export function CollectionPicker({ collections, value, onChange, onCreate }: Col
         aria-expanded={open}
         className="flex h-12 w-full items-center justify-between gap-3 rounded-xl border border-line bg-surface px-4 text-left text-[15px] transition-colors hover:border-ink-soft focus:border-brand focus:outline-none focus:ring-1 focus:ring-brand"
       >
-        <span className={cn("truncate", selectedNames.length ? "text-ink" : "text-ink-soft")}>{summary}</span>
-        <ChevronDown className={cn("size-[18px] shrink-0 text-ink-soft transition-transform", open && "rotate-180")} />
+        <span className={cn("truncate", selectedNames.length ? "text-ink" : "text-ink-soft")}>
+          {summary}
+        </span>
+        <ChevronDown
+          className={cn(
+            "size-[18px] shrink-0 text-ink-soft transition-transform",
+            open && "rotate-180",
+          )}
+        />
       </button>
 
       {open && (
         <div className="mt-2 rounded-xl border border-line bg-surface p-2">
           {/* Single / multiple switch, always at the top */}
-          <div role="group" aria-label="Selection mode" className="mb-2 flex gap-1 rounded-full bg-tonal p-1">
+          <div
+            role="group"
+            aria-label="Selection mode"
+            className="mb-2 flex gap-1 rounded-full bg-tonal p-1"
+          >
             {(["single", "multiple"] as const).map((m) => (
               <button
                 key={m}
@@ -110,7 +126,9 @@ export function CollectionPicker({ collections, value, onChange, onCreate }: Col
                 onClick={() => changeMode(m)}
                 className={cn(
                   "flex-1 rounded-full px-3 py-1 text-sm transition-colors",
-                  mode === m ? "bg-surface font-medium text-ink shadow-g1" : "text-ink-soft hover:text-ink",
+                  mode === m
+                    ? "bg-surface font-medium text-ink shadow-g1"
+                    : "text-ink-soft hover:text-ink",
                 )}
               >
                 {m === "single" ? "Single" : "Multiple"}
@@ -118,7 +136,11 @@ export function CollectionPicker({ collections, value, onChange, onCreate }: Col
             ))}
           </div>
 
-          <div role="group" aria-label="Collections" className="max-h-48 overflow-y-auto [scrollbar-width:thin]">
+          <div
+            role="group"
+            aria-label="Collections"
+            className="max-h-48 overflow-y-auto [scrollbar-width:thin]"
+          >
             {collections.length === 0 ? (
               <p className="px-3 py-3 text-sm text-ink-soft">
                 No collections yet. Create one below, or skip this to save to General.
@@ -186,8 +208,8 @@ export function CollectionPicker({ collections, value, onChange, onCreate }: Col
       )}
 
       <p className="mt-1.5 text-xs text-ink-soft">
-        {mode === "single" ? "Pick one collection." : "Pick as many collections as you like."} Skip it and this goes to
-        General.
+        {mode === "single" ? "Pick one collection." : "Pick as many collections as you like."} Skip
+        it and this goes to General.
       </p>
     </div>
   );

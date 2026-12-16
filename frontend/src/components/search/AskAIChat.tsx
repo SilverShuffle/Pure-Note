@@ -41,8 +41,18 @@ export default function AskAIChat({ hash }: { hash?: string }) {
   const [viewing, setViewing] = useState<ContentItem | null>(null);
   const end = useRef<HTMLDivElement>(null);
 
-  const OWN = ["What did I save recently?", "What did I save this week?", "Summarize my recent saves", "Which videos have I saved?"];
-  const SHARED = ["What was saved recently?", "What was added this week?", "Summarize the recent saves in this vault", "Which videos are saved here?"];
+  const OWN = [
+    "What did I save recently?",
+    "What did I save this week?",
+    "Summarize my recent saves",
+    "Which videos have I saved?",
+  ];
+  const SHARED = [
+    "What was saved recently?",
+    "What was added this week?",
+    "Summarize the recent saves in this vault",
+    "Which videos are saved here?",
+  ];
 
   useEffect(() => {
     if (open) end.current?.scrollIntoView({ block: "end" });
@@ -76,7 +86,8 @@ export default function AskAIChat({ hash }: { hash?: string }) {
       if (!res.ok) throw new Error(data.message ?? "Something went wrong. Please try again.");
       setMessages((m) => [...m, { role: "assistant", text: data.answer, sources: data.results }]);
     } catch (err) {
-      const text = err instanceof TypeError ? "Network error. Check your connection." : (err as Error).message;
+      const text =
+        err instanceof TypeError ? "Network error. Check your connection." : (err as Error).message;
       setMessages((m) => [...m, { role: "assistant", text, error: true }]);
       setInput(query); // one tap to retry
     } finally {
@@ -85,7 +96,8 @@ export default function AskAIChat({ hash }: { hash?: string }) {
   };
 
   const openSource = (item: ContentItem) => {
-    if (item.type === "Link" && isHttpUrl(item.link)) window.open(item.link, "_blank", "noopener,noreferrer");
+    if (item.type === "Link" && isHttpUrl(item.link))
+      window.open(item.link, "_blank", "noopener,noreferrer");
     else setViewing(item);
   };
 
@@ -111,14 +123,32 @@ export default function AskAIChat({ hash }: { hash?: string }) {
       <div className="flex items-center gap-1 border-b border-line py-2 pl-4 pr-2">
         <h2 className="flex-1 text-base font-medium text-ink">Ask AI</h2>
         {messages.length > 0 && (
-          <button type="button" className={iconBtn} aria-label="New chat" title="New chat" disabled={loading} onClick={() => setMessages([])}>
+          <button
+            type="button"
+            className={iconBtn}
+            aria-label="New chat"
+            title="New chat"
+            disabled={loading}
+            onClick={() => setMessages([])}
+          >
             <RotateCcw className="size-4" />
           </button>
         )}
-        <button type="button" className={iconBtn} aria-label="API key settings" aria-expanded={showKey} onClick={() => setShowKey((v) => !v)}>
+        <button
+          type="button"
+          className={iconBtn}
+          aria-label="API key settings"
+          aria-expanded={showKey}
+          onClick={() => setShowKey((v) => !v)}
+        >
           <Settings className="size-4" />
         </button>
-        <button type="button" className={iconBtn} aria-label="Close chat" onClick={() => setOpen(false)}>
+        <button
+          type="button"
+          className={iconBtn}
+          aria-label="Close chat"
+          onClick={() => setOpen(false)}
+        >
           <X className="size-5" />
         </button>
       </div>
@@ -139,10 +169,17 @@ export default function AskAIChat({ hash }: { hash?: string }) {
       <div className="flex-1 space-y-4 overflow-y-auto p-4 text-sm" aria-live="polite">
         {messages.length === 0 && (
           <div>
-            <p className="mb-3 text-ink-soft">Ask about anything {hash ? "in this vault" : "you’ve saved"}, or start here.</p>
+            <p className="mb-3 text-ink-soft">
+              Ask about anything {hash ? "in this vault" : "you’ve saved"}, or start here.
+            </p>
             <div className="flex flex-col items-start gap-2">
               {(hash ? SHARED : OWN).map((q) => (
-                <button key={q} type="button" onClick={() => send(q)} className="rounded-full border border-line px-4 py-2 text-left text-ink hover:bg-tonal">
+                <button
+                  key={q}
+                  type="button"
+                  onClick={() => send(q)}
+                  className="rounded-full border border-line px-4 py-2 text-left text-ink hover:bg-tonal"
+                >
                   {q}
                 </button>
               ))}
@@ -151,16 +188,27 @@ export default function AskAIChat({ hash }: { hash?: string }) {
         )}
         {messages.map((m, i) =>
           m.role === "user" ? (
-            <p key={i} className="ml-auto w-fit max-w-[85%] break-words rounded-2xl rounded-br-md bg-brand-tonal px-4 py-2 text-brand-on-tonal">
+            <p
+              key={i}
+              className="ml-auto w-fit max-w-[85%] break-words rounded-2xl rounded-br-md bg-brand-tonal px-4 py-2 text-brand-on-tonal"
+            >
               {m.text}
             </p>
           ) : (
-            <div key={i} className={`space-y-1 break-words leading-relaxed ${m.error ? "text-danger" : "text-ink"}`}>
+            <div
+              key={i}
+              className={`space-y-1 break-words leading-relaxed ${m.error ? "text-danger" : "text-ink"}`}
+            >
               <Answer text={m.text} />
               {!!m.sources?.length && (
                 <div className="flex flex-wrap gap-1.5 pt-2">
                   {m.sources.map((s, j) => (
-                    <button key={j} type="button" onClick={() => openSource(s)} className="max-w-full truncate rounded-full bg-tonal px-3 py-1 text-xs text-ink-soft hover:text-ink">
+                    <button
+                      key={j}
+                      type="button"
+                      onClick={() => openSource(s)}
+                      className="max-w-full truncate rounded-full bg-tonal px-3 py-1 text-xs text-ink-soft hover:text-ink"
+                    >
                       {s.title || getContentType(s.type).label}
                     </button>
                   ))}
@@ -184,12 +232,24 @@ export default function AskAIChat({ hash }: { hash?: string }) {
           aria-label="Ask a question"
           className="min-w-0 flex-1 rounded-full bg-tonal px-4 py-2.5 text-base text-ink sm:text-sm"
         />
-        <button type="button" onClick={() => send(input)} disabled={loading || !input.trim()} aria-label="Send" className="inline-flex size-10 items-center justify-center rounded-full bg-brand text-brand-on disabled:opacity-40">
+        <button
+          type="button"
+          onClick={() => send(input)}
+          disabled={loading || !input.trim()}
+          aria-label="Send"
+          className="inline-flex size-10 items-center justify-center rounded-full bg-brand text-brand-on disabled:opacity-40"
+        >
           <ArrowUp className="size-5" />
         </button>
       </div>
 
-      {viewing && <ContentViewer item={viewing} def={getContentType(viewing.type)} onClose={() => setViewing(null)} />}
+      {viewing && (
+        <ContentViewer
+          item={viewing}
+          def={getContentType(viewing.type)}
+          onClose={() => setViewing(null)}
+        />
+      )}
     </div>
   );
 }

@@ -15,7 +15,14 @@ interface ModalProps {
   headerActions?: ReactNode;
 }
 
-export function Modal({ open, onClose, title, children, widthClass = "max-w-md", headerActions }: ModalProps) {
+export function Modal({
+  open,
+  onClose,
+  title,
+  children,
+  widthClass = "max-w-md",
+  headerActions,
+}: ModalProps) {
   useEffect(() => {
     if (!open) return;
     const onKey = (e: KeyboardEvent) => e.key === "Escape" && onClose();

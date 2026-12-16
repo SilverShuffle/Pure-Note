@@ -50,7 +50,15 @@ interface TextFieldProps extends Omit<InputHTMLAttributes<HTMLInputElement>, "cl
   className?: string;
 }
 
-export function TextField({ label, icon, trailing, hint, tone, className, ...rest }: TextFieldProps) {
+export function TextField({
+  label,
+  icon,
+  trailing,
+  hint,
+  tone,
+  className,
+  ...rest
+}: TextFieldProps) {
   return (
     <FieldShell label={label} hint={hint} tone={tone}>
       <span className="relative block">
@@ -61,9 +69,17 @@ export function TextField({ label, icon, trailing, hint, tone, className, ...res
         )}
         <input
           {...rest}
-          className={cn(fieldBase, "h-12", icon ? "pl-11" : "pl-4", trailing ? "pr-12" : "pr-4", className)}
+          className={cn(
+            fieldBase,
+            "h-12",
+            icon ? "pl-11" : "pl-4",
+            trailing ? "pr-12" : "pr-4",
+            className,
+          )}
         />
-        {trailing && <span className="absolute inset-y-0 right-2 flex items-center">{trailing}</span>}
+        {trailing && (
+          <span className="absolute inset-y-0 right-2 flex items-center">{trailing}</span>
+        )}
       </span>
     </FieldShell>
   );

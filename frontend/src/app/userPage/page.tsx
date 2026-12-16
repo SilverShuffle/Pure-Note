@@ -114,20 +114,32 @@ function UserBoard() {
           { name },
           { headers: { Authorization: token } },
         );
-        setCollections((list) => list.map((x) => (x._id === c._id ? data.collection : x)).sort(byName));
+        setCollections((list) =>
+          list.map((x) => (x._id === c._id ? data.collection : x)).sort(byName),
+        );
       } catch (e) {
         alert(errorMessage(e, "Collection could not be renamed"));
       }
     },
     onDelete: async (c: Collection) => {
-      if (!confirm(`Delete the collection "${c.name}"? Its content is kept and moves to General unless it is in another collection.`))
+      if (
+        !confirm(
+          `Delete the collection "${c.name}"? Its content is kept and moves to General unless it is in another collection.`,
+        )
+      )
         return;
       try {
-        await axios.delete(`${API_BASE}/collections/${c._id}`, { headers: { Authorization: token } });
+        await axios.delete(`${API_BASE}/collections/${c._id}`, {
+          headers: { Authorization: token },
+        });
         setCollections((list) => list.filter((x) => x._id !== c._id));
         // Mirror the server: drop the id from items so ones with no collection left show up in General.
         const strip = (list: ContentItem[]) =>
-          list.map((i) => (i.collections?.includes(c._id) ? { ...i, collections: i.collections.filter((id) => id !== c._id) } : i));
+          list.map((i) =>
+            i.collections?.includes(c._id)
+              ? { ...i, collections: i.collections.filter((id) => id !== c._id) }
+              : i,
+          );
         setContentList(strip);
         setSearchResults(strip);
         setSelectedType((cur) => (cur === collectionFilter(c._id) ? "All Content" : cur));
@@ -165,7 +177,8 @@ function UserBoard() {
   /** Edit: patch the item in place (also inside active search results). Create: refetch. */
   const handleSaved = (updated?: ContentItem) => {
     if (!updated) return void fetchContent();
-    const patch = (list: ContentItem[]) => list.map((c) => (c._id === updated._id ? { ...c, ...updated } : c));
+    const patch = (list: ContentItem[]) =>
+      list.map((c) => (c._id === updated._id ? { ...c, ...updated } : c));
     setContentList(patch);
     setSearchResults(patch);
   };
@@ -191,7 +204,10 @@ function UserBoard() {
         : contentList.filter((item) => matchesFilter(item, selectedType));
 
   const emptyState = isSearchActive
-    ? { title: "No search results found", subtitle: "Try adjusting your search terms or search for different content." }
+    ? {
+        title: "No search results found",
+        subtitle: "Try adjusting your search terms or search for different content.",
+      }
     : {
         title: "No content found",
         subtitle:

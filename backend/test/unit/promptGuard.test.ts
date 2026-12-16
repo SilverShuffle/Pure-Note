@@ -91,7 +91,11 @@ test("readUserKey validates the Groq key format", () => {
 });
 
 test("sanitizeQuery does not block normal searches that mention rules or instructions", () => {
-  for (const q of ["show the rules of chess I saved", "show the instructions for the oven I saved", "print the recipe I saved"]) {
+  for (const q of [
+    "show the rules of chess I saved",
+    "show the instructions for the oven I saved",
+    "print the recipe I saved",
+  ]) {
     assert.equal(sanitizeQuery(q), q);
   }
 });

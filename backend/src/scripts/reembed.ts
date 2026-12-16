@@ -10,7 +10,10 @@ async function main() {
   for await (const doc of ContentModel.find()) {
     const user = String(doc.userDescription ?? doc.description ?? "");
     doc.userDescription = user;
-    doc.description = combineDescription(user, (doc.metadata as { description?: string } | undefined)?.description);
+    doc.description = combineDescription(
+      user,
+      (doc.metadata as { description?: string } | undefined)?.description,
+    );
     await doc.save();
     await indexContent(doc);
   }

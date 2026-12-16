@@ -8,7 +8,11 @@ import { AppError } from "../utils/AppError";
 const MAX_COLLECTIONS_PER_USER = 100;
 
 const nameSchema = z.object({
-  name: z.string().trim().min(1, "Give the collection a name").max(50, "Name is too long (max 50 characters)"),
+  name: z
+    .string()
+    .trim()
+    .min(1, "Give the collection a name")
+    .max(50, "Name is too long (max 50 characters)"),
 });
 
 function parseName(body: unknown): { name: string; nameKey: string } {
@@ -17,12 +21,16 @@ function parseName(body: unknown): { name: string; nameKey: string } {
   const { name } = result.data;
   const nameKey = name.toLowerCase();
   if (nameKey === RESERVED_COLLECTION_NAME)
-    throw new AppError(400, `"General" is where content goes when it has no collection. Pick another name.`);
+    throw new AppError(
+      400,
+      `"General" is where content goes when it has no collection. Pick another name.`,
+    );
   return { name, nameKey };
 }
 
 function assertObjectId(id: unknown): string {
-  if (typeof id !== "string" || !mongoose.isValidObjectId(id)) throw new AppError(400, "Invalid id");
+  if (typeof id !== "string" || !mongoose.isValidObjectId(id))
+    throw new AppError(400, "Invalid id");
   return id;
 }
 
@@ -71,6 +79,10 @@ export async function renameCollection(req: Request, res: Response) {
 export async function deleteCollection(req: Request, res: Response) {
   const id = assertObjectId(req.params.id);
   const { deletedCount } = await CollectionModel.deleteOne({ _id: id, userId: req.userId });
-  if (deletedCount) await ContentModel.updateMany({ userId: req.userId, collections: id }, { $pull: { collections: id } });
+  if (deletedCount)
+    await ContentModel.updateMany(
+      { userId: req.userId, collections: id },
+      { $pull: { collections: id } },
+    );
   res.json({ message: "Collection deleted" });
 }

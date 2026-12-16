@@ -50,15 +50,20 @@ export function ContentPreview({ item, def }: { item: ContentItem; def: ContentT
 
   // Tweets, reels, notes, music, links: typographic preview on the type's tint
   const handle = link && def.embed === "twitter" ? tweetHandle(link) : null;
-  const kicker =
-    handle ? `@${handle}`
-    : def.embed === "instagram" ? "Instagram"
-    : link ? hostname(link)
-    : def.label;
+  const kicker = handle
+    ? `@${handle}`
+    : def.embed === "instagram"
+      ? "Instagram"
+      : link
+        ? hostname(link)
+        : def.label;
   const body = item.description || (def.embed ? item.title : "");
 
   return (
-    <div className="relative flex aspect-video flex-col overflow-hidden p-4" style={accentBg(def.accent)}>
+    <div
+      className="relative flex aspect-video flex-col overflow-hidden p-4"
+      style={accentBg(def.accent)}
+    >
       {/* Big faint type icon as texture */}
       <span
         aria-hidden
@@ -72,9 +77,13 @@ export function ContentPreview({ item, def }: { item: ContentItem; def: ContentT
         {kicker}
       </span>
       {body ? (
-        <p className="relative mt-2 line-clamp-4 whitespace-pre-wrap text-[15px] leading-snug text-ink">{body}</p>
+        <p className="relative mt-2 line-clamp-4 whitespace-pre-wrap text-[15px] leading-snug text-ink">
+          {body}
+        </p>
       ) : (
-        <p className="relative mt-auto truncate text-lg font-medium text-ink">{link ? hostname(link) : item.title}</p>
+        <p className="relative mt-auto truncate text-lg font-medium text-ink">
+          {link ? hostname(link) : item.title}
+        </p>
       )}
       {def.embed && def.embed !== "youtube" && <PlayBadge subtle />}
     </div>

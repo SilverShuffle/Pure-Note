@@ -7,9 +7,6 @@ const nextConfig = {
 
 export default nextConfig;
 
-
-
-
 // use this only if you want to temporarily forward port locally on VS code
 
 // const nextConfig = {

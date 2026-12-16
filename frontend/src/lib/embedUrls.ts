@@ -13,8 +13,7 @@ export function youtubeInfo(url: string): { id: string; isShort: boolean } | nul
       else if (first === "shorts") {
         id = second ?? "";
         isShort = true;
-      }
-      else if (first === "embed" || first === "live") id = second ?? "";
+      } else if (first === "embed" || first === "live") id = second ?? "";
     }
     return /^[\w-]{11}$/.test(id) ? { id, isShort } : null;
   } catch {
@@ -23,7 +22,9 @@ export function youtubeInfo(url: string): { id: string; isShort: boolean } | nul
 }
 
 export function tweetId(url: string): string | null {
-  const m = url.match(/^https?:\/\/(?:www\.|mobile\.)?(?:twitter|x)\.com\/[^/]+\/status(?:es)?\/(\d+)/i);
+  const m = url.match(
+    /^https?:\/\/(?:www\.|mobile\.)?(?:twitter|x)\.com\/[^/]+\/status(?:es)?\/(\d+)/i,
+  );
   return m ? m[1] : null;
 }
 
@@ -34,13 +35,16 @@ export function tweetHandle(url: string): string | null {
 
 /** Canonical Instagram permalink (post / reel / tv), or null. */
 export function instagramPermalink(url: string): string | null {
-  const m = url.match(/^https?:\/\/(?:www\.)?instagram\.com\/(?:[\w.]+\/)?(p|reel|reels|tv)\/([\w-]+)/i);
+  const m = url.match(
+    /^https?:\/\/(?:www\.)?instagram\.com\/(?:[\w.]+\/)?(p|reel|reels|tv)\/([\w-]+)/i,
+  );
   if (!m) return null;
   const kind = m[1].toLowerCase() === "reels" ? "reel" : m[1].toLowerCase();
   return `https://www.instagram.com/${kind}/${m[2]}/`;
 }
 
-export const isHttpUrl = (value?: string): value is string => !!value && /^https?:\/\//i.test(value);
+export const isHttpUrl = (value?: string): value is string =>
+  !!value && /^https?:\/\//i.test(value);
 
 export const hostname = (value: string) => {
   try {

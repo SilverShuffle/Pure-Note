@@ -12,9 +12,20 @@ const initials = (name: string) =>
     .join("") || "?";
 
 /** Provider photo if we have one and it loads; otherwise initials on a tonal circle. */
-export function UserAvatar({ name, src, className }: { name: string; src?: string | null; className?: string }) {
+export function UserAvatar({
+  name,
+  src,
+  className,
+}: {
+  name: string;
+  src?: string | null;
+  className?: string;
+}) {
   const [broken, setBroken] = useState(false);
-  const base = cn("inline-flex size-9 shrink-0 items-center justify-center overflow-hidden rounded-full", className);
+  const base = cn(
+    "inline-flex size-9 shrink-0 items-center justify-center overflow-hidden rounded-full",
+    className,
+  );
 
   if (src && !broken) {
     return (
@@ -29,7 +40,10 @@ export function UserAvatar({ name, src, className }: { name: string; src?: strin
     );
   }
   return (
-    <span aria-hidden className={cn(base, "bg-brand-tonal text-sm font-medium text-brand-on-tonal")}>
+    <span
+      aria-hidden
+      className={cn(base, "bg-brand-tonal text-sm font-medium text-brand-on-tonal")}
+    >
       {initials(name)}
     </span>
   );

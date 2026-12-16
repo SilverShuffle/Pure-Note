@@ -97,7 +97,9 @@ export function Sidebar({
           {collectionsNav && (
             <>
               <div className="mt-3 flex items-center justify-between border-t border-line px-4 pb-1 pt-3">
-                <span className="text-xs font-medium uppercase tracking-wide text-ink-soft">Collections</span>
+                <span className="text-xs font-medium uppercase tracking-wide text-ink-soft">
+                  Collections
+                </span>
                 <button
                   type="button"
                   onClick={collectionsNav.onCreate}
@@ -183,13 +185,13 @@ function Option({ icon, title, label, active, onClick, className }: OptionProps)
       aria-current={active ? "page" : undefined}
       className={cn(
         "flex h-10 w-full shrink-0 items-center gap-4 rounded-full px-4 text-sm transition-colors",
-        active
-          ? "bg-brand-tonal font-medium text-brand-on-tonal"
-          : "text-ink hover:bg-tonal",
+        active ? "bg-brand-tonal font-medium text-brand-on-tonal" : "text-ink hover:bg-tonal",
         className,
       )}
     >
-      <span className="flex size-5 shrink-0 items-center justify-center [&>svg]:size-5">{icon}</span>
+      <span className="flex size-5 shrink-0 items-center justify-center [&>svg]:size-5">
+        {icon}
+      </span>
       <span className="truncate">{label}</span>
     </button>
   );

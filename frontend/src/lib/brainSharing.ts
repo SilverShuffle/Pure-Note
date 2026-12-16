@@ -24,6 +24,12 @@ export interface SharedWithMeBrain {
   owner: Omit<ShareableUser, "_id"> | null;
 }
 
-export const PRIVATE_STATUS: ShareStatus = { type: "private", hash: "", brainName: "", sharedWith: [] };
+export const PRIVATE_STATUS: ShareStatus = {
+  type: "private",
+  hash: "",
+  brainName: "",
+  sharedWith: [],
+};
 
-export const userLabel = (u: Pick<ShareableUser, "displayName" | "username">) => u.displayName || u.username;
+export const userLabel = (u: Pick<ShareableUser, "displayName" | "username">) =>
+  u.displayName || u.username;

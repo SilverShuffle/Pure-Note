@@ -10,9 +10,27 @@ import { getToken, clearToken } from "@/lib/auth";
 
 // Illustrative sample data for the hero demo.
 const demos = [
-  { q: "Find my AI notes", hits: [["Notes", "How embeddings work"], ["YouTube", "Intro to language models"]] },
-  { q: "That pasta video", hits: [["YouTube", "Weeknight garlic pasta"], ["Instagram", "Fresh pasta at home"]] },
-  { q: "Design ideas", hits: [["X", "Thread on spacing systems"], ["Notes", "Landing page sketch"]] },
+  {
+    q: "Find my AI notes",
+    hits: [
+      ["Notes", "How embeddings work"],
+      ["YouTube", "Intro to language models"],
+    ],
+  },
+  {
+    q: "That pasta video",
+    hits: [
+      ["YouTube", "Weeknight garlic pasta"],
+      ["Instagram", "Fresh pasta at home"],
+    ],
+  },
+  {
+    q: "Design ideas",
+    hits: [
+      ["X", "Thread on spacing systems"],
+      ["Notes", "Landing page sketch"],
+    ],
+  },
 ];
 
 const sources = ["Notes", "YouTube", "X", "Instagram", "LinkedIn", "Threads", "Snapchat", "Music"];
@@ -42,7 +60,8 @@ export default function Home() {
           Your second brain, one search away
         </h1>
         <p className="mx-auto mt-6 max-w-xl text-balance text-lg leading-relaxed text-ink-soft sm:text-xl">
-          Collect links, notes and posts from everywhere. Pure Note finds the right one when you ask.
+          Collect links, notes and posts from everywhere. Pure Note finds the right one when you
+          ask.
         </p>
 
         <div className="mt-9 flex flex-wrap items-center justify-center gap-3">
@@ -88,10 +107,7 @@ export default function Home() {
         {/* What you can save */}
         <div className="mt-12 flex flex-wrap items-center justify-center gap-2">
           {sources.map((s) => (
-            <span
-              key={s}
-              className="rounded-full bg-surface px-4 py-1.5 text-sm text-ink-soft"
-            >
+            <span key={s} className="rounded-full bg-surface px-4 py-1.5 text-sm text-ink-soft">
               {s}
             </span>
           ))}

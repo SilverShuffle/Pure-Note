@@ -39,7 +39,10 @@ export async function findByIntent(userId: Types.ObjectId, query: string) {
 
 /** Items behind the previous answer, so "tell me about the second one" works. */
 export async function findByIds(userId: Types.ObjectId, raw: unknown) {
-  const ids = (Array.isArray(raw) ? raw : []).map(String).filter((id) => Types.ObjectId.isValid(id)).slice(0, 8);
+  const ids = (Array.isArray(raw) ? raw : [])
+    .map(String)
+    .filter((id) => Types.ObjectId.isValid(id))
+    .slice(0, 8);
   const docs = await ContentModel.find({ _id: { $in: ids }, userId });
   return ids.flatMap((id) => docs.filter((d) => d._id.toString() === id).map((d) => d.toObject()));
 }

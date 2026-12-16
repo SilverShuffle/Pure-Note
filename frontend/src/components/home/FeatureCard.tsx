@@ -21,9 +21,7 @@ export const FeatureCard = ({ title, text, icon, onClick, className }: FeatureCa
         onClick && "cursor-pointer hover:bg-tonal",
       )}
     >
-      <div className="mb-10 text-brand [&>svg]:size-8">
-        {icon}
-      </div>
+      <div className="mb-10 text-brand [&>svg]:size-8">{icon}</div>
       <h3 className="text-2xl font-semibold tracking-tight text-ink">{title}</h3>
       <p className="mt-2 text-[15px] leading-relaxed text-ink-soft">{text}</p>
     </div>

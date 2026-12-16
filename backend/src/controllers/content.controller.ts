@@ -19,9 +19,17 @@ const contentSchema = z
   .superRefine((v, ctx) => {
     // No link means it is a note.
     if (!v.link && !v.title) {
-      ctx.addIssue({ code: "custom", path: ["title"], message: "Add a link, or a title for a note" });
+      ctx.addIssue({
+        code: "custom",
+        path: ["title"],
+        message: "Add a link, or a title for a note",
+      });
     } else if (!v.link && !v.description) {
-      ctx.addIssue({ code: "custom", path: ["description"], message: "Description is required for Notes" });
+      ctx.addIssue({
+        code: "custom",
+        path: ["description"],
+        message: "Description is required for Notes",
+      });
     }
   });
 
@@ -92,7 +100,9 @@ export async function updateContent(req: Request, res: Response) {
   const userTitle = staleTitle ? "" : data.title;
 
   // Also retries items whose earlier extraction failed (or that predate the scraper).
-  let metadata: LinkMetadata | undefined = linkChanged ? undefined : (doc.toObject().metadata as LinkMetadata | undefined);
+  let metadata: LinkMetadata | undefined = linkChanged
+    ? undefined
+    : (doc.toObject().metadata as LinkMetadata | undefined);
   if (data.link && !metadata) metadata = (await fetchLinkMetadata(data.link)) ?? metadata;
 
   const title =
@@ -101,7 +111,9 @@ export async function updateContent(req: Request, res: Response) {
   const titleIsAuto = !userTitle || (doc.titleIsAuto && userTitle === doc.title);
 
   // Only touch collections when the client sent them, so older clients don't wipe an item's collections.
-  const collections = collectionIds ? await resolveCollectionIds(req.userId!, collectionIds) : undefined;
+  const collections = collectionIds
+    ? await resolveCollectionIds(req.userId!, collectionIds)
+    : undefined;
 
   doc.set({
     ...data,

@@ -151,8 +151,7 @@ export const SHORTS = "Shorts";
 export const sectionOf = (filter: string) =>
   filter === VIDEOS || filter === SHORTS ? "Youtube" : filter;
 
-export const filterLabel = (filter: string) =>
-  BY_TYPE.get(sectionOf(filter))?.label ?? filter;
+export const filterLabel = (filter: string) => BY_TYPE.get(sectionOf(filter))?.label ?? filter;
 
 export const matchesFilter = (item: { type: string; link?: string }, filter: string) => {
   if (filter === "All Content") return true;

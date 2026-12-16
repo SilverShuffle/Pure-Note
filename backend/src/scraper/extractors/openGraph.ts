@@ -1,9 +1,9 @@
-import type { Extractor } from '../types.js';
-import { safeFetch } from '../http.js';
-import { looksLikeBlockPage, parseHtmlMeta } from '../parse.js';
+import type { Extractor } from "../types.js";
+import { safeFetch } from "../http.js";
+import { looksLikeBlockPage, parseHtmlMeta } from "../parse.js";
 
 export const openGraph: Extractor = {
-  name: 'opengraph',
+  name: "opengraph",
   applies: () => true,
   async run(ctx) {
     const page = await safeFetch(ctx.url, { ...ctx.opts, maxBytes: 1_500_000 });
