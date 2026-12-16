@@ -14,6 +14,7 @@ import { BoardLayout, ContentGrid, EmptyState } from "@/components/board/BoardLa
 import { UserChip } from "@/components/layout/UserChip";
 import { API_BASE } from "@/lib/config";
 import { getToken } from "@/lib/auth";
+import type { ShareStatus } from "@/lib/brainSharing";
 import type { ContentItem } from "@/lib/contentTypes";
 import {
   type Collection,
@@ -28,12 +29,11 @@ type Editor = { mode: "closed" } | { mode: "create" } | { mode: "edit"; item: Co
 
 function UserBoard() {
   const [editor, setEditor] = useState<Editor>({ mode: "closed" });
-  const [shareContentType, setShareContentType] = useState<"public" | "private">("private");
-  const [openShareContent, setOpenShareContent] = useState(false);
+  /** Saved sharing settings; non-null while the Share dialog is open. */
+  const [shareStatus, setShareStatus] = useState<ShareStatus | null>(null);
   const [contentList, setContentList] = useState<ContentItem[]>([]);
   const [collections, setCollections] = useState<Collection[]>([]);
   const [selectedType, setSelectedType] = useState("All Content");
-  const [shareContentHash, setShareContentHash] = useState("");
   const [sidebarOpen, setSidebarOpen] = useState(true);
   const [isMobile, setIsMobile] = useState(false);
   const [searchResults, setSearchResults] = useState<ContentItem[]>([]);
@@ -137,17 +137,14 @@ function UserBoard() {
     },
   };
 
-  const checkPublicPrivate = async () => {
+  const openShare = async () => {
     try {
-      const { data } = await axios.get<{ type: "public" | "private"; hash: string }>(
-        `${API_BASE}/brain/public_OR_private`,
-        { headers: { Authorization: token } },
-      );
-      setOpenShareContent(true);
-      setShareContentType(data.type);
-      setShareContentHash(data.hash);
+      const { data } = await axios.get<ShareStatus>(`${API_BASE}/brain/public_OR_private`, {
+        headers: { Authorization: token },
+      });
+      setShareStatus(data);
     } catch {
-      alert("Error fetching Public or Private");
+      alert("Error loading sharing settings");
     }
   };
 
@@ -239,7 +236,7 @@ function UserBoard() {
               startIcon={<Share2 />}
               variant="secondary"
               size="sm"
-              onClick={checkPublicPrivate}
+              onClick={openShare}
               text="Share"
               hideTextOnMobile
             />
@@ -278,13 +275,12 @@ function UserBoard() {
         />
       )}
 
-      {openShareContent && (
+      {shareStatus && (
         <CreateShareModal
-          open={openShareContent}
-          type={shareContentType}
-          onCloseShare={() => setOpenShareContent(false)}
-          onUpdateType={(newType) => setShareContentType(newType)}
-          existingHash={shareContentHash}
+          open
+          status={shareStatus}
+          onCloseShare={() => setShareStatus(null)}
+          onUpdate={setShareStatus}
         />
       )}
     </>

@@ -20,11 +20,11 @@ interface ButtonProps {
 
 const base =
   "inline-flex items-center justify-center gap-2 rounded-full font-medium whitespace-nowrap " +
-  "transition-colors duration-150 disabled:cursor-not-allowed disabled:opacity-50";
+  "transition duration-150 active:scale-[0.97] disabled:cursor-not-allowed disabled:opacity-50";
 
 const variantStyles: Record<Variant, string> = {
-  primary: "bg-brand text-brand-on hover:bg-brand-hover hover:shadow-g1",
-  secondary: "border border-line bg-transparent text-brand hover:bg-brand-tonal",
+  primary: "bg-brand text-brand-on hover:bg-brand-hover",
+  secondary: "bg-tonal text-ink hover:bg-line",
   danger: "border border-line bg-transparent text-danger hover:bg-danger-tonal",
 };
 

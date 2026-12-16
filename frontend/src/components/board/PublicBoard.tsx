@@ -9,6 +9,7 @@ import { Globe } from "lucide-react";
 import { Card } from "@/components/ui/Card";
 import { BoardLayout, ContentGrid, EmptyState } from "@/components/board/BoardLayout";
 import { API_BASE } from "@/lib/config";
+import { getToken } from "@/lib/auth";
 
 export default function PublicBoard({ hash, initialName }: { hash: string; initialName?: string }) {
   const [contentList, setContentList] = useState([]);
@@ -18,6 +19,8 @@ export default function PublicBoard({ hash, initialName }: { hash: string; initi
   const [isMobile, setIsMobile] = useState(false);
   const [searchResults, setSearchResults] = useState([]);
   const [isSearchActive, setIsSearchActive] = useState(false);
+  const [isShared, setIsShared] = useState(false);
+  const [loadError, setLoadError] = useState("");
 
   // Prevent double-fetch in dev caused by React.StrictMode
   const hasFetched = useRef(false);
@@ -44,13 +47,17 @@ export default function PublicBoard({ hash, initialName }: { hash: string; initi
 
   const fetchPublicContent = async () => {
     try {
-      const { data } = await axios.get<any>(`${API_BASE}/brain/${hash}`);
+      // "Shared" brains need to know who is asking; public ones ignore the token.
+      const { data } = await axios.get<any>(`${API_BASE}/brain/${hash}`, {
+        headers: { Authorization: getToken() || "" },
+      });
+      setIsShared(data.visibility === "shared");
       setContentList(data.content || []);
       if (data.brainName?.trim()) {
         setBrainName(data.brainName.trim());
       }
     } catch (error) {
-      alert("Error loading public content");
+      setLoadError((axios.isAxiosError(error) && error.response?.data?.message) || "Error loading this brain");
     }
   };
 
@@ -112,7 +119,7 @@ export default function PublicBoard({ hash, initialName }: { hash: string; initi
         <>
           <span className="inline-flex items-center gap-1.5 rounded-full bg-brand-tonal px-3 py-1 text-xs font-medium text-brand-on-tonal">
             <Globe className="size-3.5" />
-            Public vault
+            {isShared ? "Shared with you" : "Public vault"}
           </span>
           {selectedType !== "All Content" && !isSearchActive && (
             <span className="rounded-full bg-tonal px-3 py-1 text-xs font-medium text-ink-soft">
@@ -125,12 +132,14 @@ export default function PublicBoard({ hash, initialName }: { hash: string; initi
       {!isSearchActive && <YouTubeTabs selected={selectedType} onSelect={setSelectedType} />}
       {displayContent.length === 0 ? (
         <EmptyState
-          title="No content found"
+          title={loadError || "No content found"}
           subtitle={
-            isSearchActive
+            loadError
+              ? "Check the link, or log in with an account it was shared with."
+              : isSearchActive
               ? "No search results found. Try adjusting your search terms."
               : selectedType === "All Content"
-                ? "This public vault is empty or content is not available."
+                ? "This vault is empty."
                 : `No ${filterLabel(selectedType)} content found in this vault.`
           }
         />

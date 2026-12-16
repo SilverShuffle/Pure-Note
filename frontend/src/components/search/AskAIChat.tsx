@@ -15,9 +15,6 @@ interface Message {
   error?: boolean;
 }
 
-const OWN = ["What did I save recently?", "What did I save this week?", "Summarize my recent notes", "Which videos have I saved?"];
-const SHARED = ["What was saved recently?", "What was added this week?", "Summarize the notes in this vault", "Which videos are saved here?"];
-
 const iconBtn =
   "inline-flex size-9 items-center justify-center rounded-full text-ink-soft hover:bg-tonal hover:text-ink";
 

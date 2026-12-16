@@ -25,12 +25,12 @@ const config = {
         success: token("success"),
       },
       fontFamily: {
-        sans: ["var(--font-sans)", "ui-sans-serif", "system-ui", "sans-serif"],
+        sans: ["-apple-system", "BlinkMacSystemFont", "var(--font-sans)", "ui-sans-serif", "system-ui", "sans-serif"],
       },
       boxShadow: {
-        g1: "0 1px 2px 0 rgb(60 64 67 / 0.30), 0 1px 3px 1px rgb(60 64 67 / 0.15)",
-        g2: "0 1px 2px 0 rgb(60 64 67 / 0.30), 0 2px 6px 2px rgb(60 64 67 / 0.15)",
-        g3: "0 4px 8px 3px rgb(60 64 67 / 0.15), 0 1px 3px 0 rgb(60 64 67 / 0.30)",
+        g1: "0 1px 2px rgb(0 0 0 / 0.06), 0 2px 8px rgb(0 0 0 / 0.04)",
+        g2: "0 4px 12px rgb(0 0 0 / 0.07), 0 12px 32px rgb(0 0 0 / 0.07)",
+        g3: "0 12px 32px rgb(0 0 0 / 0.14), 0 32px 64px rgb(0 0 0 / 0.12)",
       },
       keyframes: {
         pop: {

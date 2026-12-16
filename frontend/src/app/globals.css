@@ -5,17 +5,17 @@
 @layer base {
   /* ---------- Light theme (default) ---------- */
   :root {
-    --page: 248 250 253; /* #f8fafd */
+    --page: 245 245 247;
     --surface: 255 255 255; /* #ffffff */
-    --tonal: 233 238 246; /* #e9eef6 */
-    --line: 218 220 224; /* #dadce0 */
-    --ink: 32 33 36; /* #202124 */
-    --ink-soft: 95 99 104; /* #5f6368 */
-    --brand: 26 115 232; /* #1a73e8 */
-    --brand-hover: 25 103 210; /* #1967d2 */
+    --tonal: 232 232 237;
+    --line: 218 218 223;
+    --ink: 29 29 31;
+    --ink-soft: 110 110 115;
+    --brand: 0 102 204;
+    --brand-hover: 0 90 180;
     --on-brand: 255 255 255;
-    --brand-tonal: 232 240 254; /* #e8f0fe */
-    --on-brand-tonal: 25 103 210;
+    --brand-tonal: 232 242 253;
+    --on-brand-tonal: 0 90 180;
     --danger: 217 48 37; /* #d93025 */
     --danger-tonal: 252 232 230; /* #fce8e6 */
     --success: 24 128 56; /* #188038 */
@@ -23,17 +23,17 @@
 
   /* ---------- Dark theme ---------- */
   .dark {
-    --page: 32 33 36; /* #202124 */
-    --surface: 41 42 45; /* #292a2d */
-    --tonal: 48 49 52; /* #303134 */
-    --line: 60 64 67; /* #3c4043 */
-    --ink: 232 234 237; /* #e8eaed */
-    --ink-soft: 154 160 166; /* #9aa0a6 */
-    --brand: 138 180 248; /* #8ab4f8 */
-    --brand-hover: 174 203 250; /* #aecbfa */
-    --on-brand: 32 33 36;
-    --brand-tonal: 57 68 87;
-    --on-brand-tonal: 174 203 250;
+    --page: 0 0 0;
+    --surface: 28 28 30;
+    --tonal: 44 44 46;
+    --line: 56 56 58;
+    --ink: 245 245 247;
+    --ink-soft: 161 161 166;
+    --brand: 41 151 255;
+    --brand-hover: 100 178 255;
+    --on-brand: 0 17 36;
+    --brand-tonal: 16 42 72;
+    --on-brand-tonal: 130 194 255;
     --danger: 242 139 130; /* #f28b82 */
     --danger-tonal: 74 54 55;
     --success: 129 201 149; /* #81c995 */
@@ -49,6 +49,7 @@
 
   body {
     @apply bg-page font-sans text-ink antialiased;
+    letter-spacing: -0.006em;
   }
 
   ::selection {
@@ -85,6 +86,10 @@
    widgets.js / embed.js inject fixed widths (550px tweets, 326px min-width reels) via inline
    styles. !important beats inline styles, so the embed always fits the card. */
 @layer components {
+  .pn-glass {
+    @apply bg-surface/75 backdrop-blur-xl backdrop-saturate-150;
+  }
+
   .pn-embed .twitter-tweet,
   .pn-embed .twitter-tweet-rendered,
   .pn-embed .twitter-tweet iframe,

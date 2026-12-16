@@ -8,10 +8,18 @@ import { FeatureCard } from "@/components/home/FeatureCard";
 import { Navbar } from "@/components/layout/Navbar";
 import { getToken, clearToken } from "@/lib/auth";
 
+// Illustrative sample data for the hero demo.
+const demos = [
+  { q: "Find my AI notes", hits: [["Notes", "How embeddings work"], ["YouTube", "Intro to language models"]] },
+  { q: "That pasta video", hits: [["YouTube", "Weeknight garlic pasta"], ["Instagram", "Fresh pasta at home"]] },
+  { q: "Design ideas", hits: [["X", "Thread on spacing systems"], ["Notes", "Landing page sketch"]] },
+];
+
 const sources = ["Notes", "YouTube", "X", "Instagram", "LinkedIn", "Threads", "Snapchat", "Music"];
 
 export default function Home() {
   const [token, setTokenState] = useState("");
+  const [demo, setDemo] = useState(demos[0]);
   const route = token ? "/userPage" : "/login";
 
   useEffect(() => {
@@ -29,29 +37,15 @@ export default function Home() {
       <Navbar render={handleLogOut} />
 
       {/* Hero */}
-      <section className="mx-auto max-w-4xl px-6 pb-20 pt-40 text-center sm:pt-48">
-        <h1 className="text-5xl font-medium leading-[1.1] tracking-tight sm:text-6xl md:text-7xl">
-          Your second brain,
-          <br />
-          one search away
+      <section className="mx-auto max-w-4xl px-6 pb-24 pt-32 text-center sm:pt-40">
+        <h1 className="text-balance text-5xl font-semibold leading-[1.05] tracking-[-0.035em] sm:text-7xl">
+          Your second brain, one search away
         </h1>
-
-        <p className="mx-auto mt-6 max-w-xl text-lg leading-relaxed text-ink-soft">
-          Collect links, notes and posts from everywhere. Pure Note organizes them and finds the
-          right one when you ask.
+        <p className="mx-auto mt-6 max-w-xl text-balance text-lg leading-relaxed text-ink-soft sm:text-xl">
+          Collect links, notes and posts from everywhere. Pure Note finds the right one when you ask.
         </p>
 
-        {/* Search pill: a front door into the app */}
-        <Link
-          href={route}
-          className="mx-auto mt-10 flex h-14 max-w-xl items-center gap-4 rounded-full border border-line bg-surface px-6 text-left text-ink-soft shadow-g1 transition-shadow hover:shadow-g2"
-        >
-          <Search className="size-5 shrink-0" />
-          <span className="truncate">Ask something like &ldquo;Find my AI notes&rdquo;</span>
-          <Sparkles className="ml-auto size-5 shrink-0 text-brand" />
-        </Link>
-
-        <div className="mt-8 flex flex-wrap items-center justify-center gap-3">
+        <div className="mt-9 flex flex-wrap items-center justify-center gap-3">
           <Link href={route} className={buttonStyles("primary", "lg")}>
             Start using Pure Note
           </Link>
@@ -60,12 +54,43 @@ export default function Home() {
           </Link>
         </div>
 
+        {/* Interactive search preview */}
+        <div className="mx-auto mt-14 max-w-2xl rounded-[2rem] bg-surface p-3 text-left shadow-g3">
+          <Link href={route} className="flex h-14 items-center gap-3 rounded-full bg-tonal px-5">
+            <Search className="size-5 shrink-0 text-ink-soft" />
+            <span className="truncate text-lg">{demo.q}</span>
+            <Sparkles className="ml-auto size-5 shrink-0 text-brand" />
+          </Link>
+          <ul className="divide-y divide-line/60 px-4" aria-live="polite">
+            {demo.hits.map(([from, title]) => (
+              <li key={title} className="flex items-center justify-between gap-4 py-4">
+                <span className="truncate font-medium">{title}</span>
+                <span className="text-sm text-ink-soft">{from}</span>
+              </li>
+            ))}
+          </ul>
+          <div className="flex flex-wrap items-center gap-2 px-2 pb-1">
+            <span className="text-sm text-ink-soft">Try an example:</span>
+            {demos.map((d) => (
+              <button
+                key={d.q}
+                type="button"
+                aria-pressed={demo.q === d.q}
+                onClick={() => setDemo(d)}
+                className="rounded-full px-3 py-1.5 text-sm text-ink-soft hover:bg-tonal aria-pressed:bg-brand-tonal aria-pressed:text-brand-on-tonal"
+              >
+                {d.q}
+              </button>
+            ))}
+          </div>
+        </div>
+
         {/* What you can save */}
         <div className="mt-12 flex flex-wrap items-center justify-center gap-2">
           {sources.map((s) => (
             <span
               key={s}
-              className="rounded-full border border-line px-4 py-1.5 text-sm text-ink-soft"
+              className="rounded-full bg-surface px-4 py-1.5 text-sm text-ink-soft"
             >
               {s}
             </span>
@@ -74,10 +99,10 @@ export default function Home() {
       </section>
 
       {/* Features */}
-      <section id="features" className="scroll-mt-20 border-t border-line bg-surface px-6 py-24">
+      <section id="features" className="scroll-mt-14 bg-surface px-6 py-24">
         <div className="mx-auto max-w-6xl">
           <div className="mb-12 max-w-2xl">
-            <h2 className="text-3xl font-medium tracking-tight sm:text-4xl">
+            <h2 className="text-3xl font-semibold tracking-tight sm:text-5xl">
               Everything you save, easy to find
             </h2>
             <p className="mt-3 text-lg text-ink-soft">
@@ -85,7 +110,7 @@ export default function Home() {
             </p>
           </div>
 
-          <div className="grid gap-5 md:grid-cols-2 lg:grid-cols-3">
+          <div className="grid gap-4 md:grid-cols-2">
             <FeatureCard
               icon={<Bookmark />}
               title="Quick Capture"
@@ -94,6 +119,7 @@ export default function Home() {
             <FeatureCard
               icon={<Search />}
               title="Smart Search"
+              className="md:order-first md:col-span-2"
               text="Find your content instantly with AI-powered semantic search."
             />
             <FeatureCard

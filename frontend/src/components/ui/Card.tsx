@@ -30,14 +30,14 @@ export function Card({ item, onEdit, onDelete }: CardProps) {
   const meta = [def.type === "Link" && link ? hostname(link) : null, shortDate(item.createdAt)].filter(Boolean);
 
   return (
-    <article className="group flex min-w-0 flex-col overflow-hidden rounded-2xl border border-line bg-surface transition-all duration-200 hover:-translate-y-0.5 hover:shadow-g2">
+    <article className="group flex min-w-0 flex-col overflow-hidden rounded-3xl bg-surface shadow-g1 transition-shadow duration-300 hover:shadow-g2">
       <button type="button" onClick={open} className="block w-full text-left" aria-label={`Open ${item.title}`}>
         <ContentPreview item={item} def={def} />
       </button>
 
-      <div className="flex items-start gap-2 px-4 pb-3 pt-3">
+      <div className="flex items-start gap-2 px-5 pb-4 pt-4">
         <div className="min-w-0 flex-1">
-          <h3 className="line-clamp-2 text-[15px] font-medium leading-snug text-ink" title={item.title}>
+          <h3 className="line-clamp-2 text-[15px] font-semibold leading-snug text-ink" title={item.title}>
             {item.title}
           </h3>
           <div className="mt-1.5 flex items-center gap-2 text-xs text-ink-soft">

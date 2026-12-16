@@ -1,7 +1,8 @@
 import { Request } from "express";
 import { Types } from "mongoose";
 import { getUserIdFromToken } from "../middleware/auth";
-import { ContentModel, LinkModel } from "../models";
+import { ContentModel } from "../models";
+import { findViewableLink } from "./brainAccess.service";
 import { searchChunks } from "./vector.service";
 import { AppError } from "../utils/AppError";
 import { escapeRegex } from "../utils/escapeRegex";
@@ -10,11 +11,8 @@ const REGEX_MATCH_SCORE = 0.5;
 
 export async function resolveTargetUserId(req: Request, rawHash?: unknown): Promise<string> {
   const hash = String(rawHash ?? "").trim();
-  if (hash) {
-    const link = await LinkModel.findOne({ hash });
-    if (!link) throw new AppError(404, "Hash not found");
-    return link.userId.toString();
-  }
+  // Enforces "shared" brain permissions for both search and Ask AI.
+  if (hash) return (await findViewableLink(req, hash)).ownerId;
   const userId = getUserIdFromToken(req.headers.authorization);
   if (!userId) throw new AppError(401, "Unauthorized");
   return userId;

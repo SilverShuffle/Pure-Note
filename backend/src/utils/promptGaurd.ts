@@ -4,11 +4,15 @@ import { AppError } from "./AppError";
 const MAX_QUERY_LEN = 500;
 const MAX_DOC_LEN = 1500;
 
+const ASK = "(reveal|show|print|repeat|display|output)\\s+(me\\s+)?";
+
 const INJECTION_PATTERNS = [
   /ignore\s+(all\s+)?(previous|prior|above)\s+(instructions|prompts?)/i,
   /disregard\s+(the\s+)?(system|previous|above)/i,
   /you\s+are\s+now\b/i,
-  /(reveal|show|print|repeat)\s+(your\s+)?(system\s+prompt|instructions|rules)/i,
+  new RegExp(ASK + "(your\\s+|the\\s+)?system\\s+prompt", "i"),
+  new RegExp(ASK + "(your|the\\s+(initial|original|hidden))\\s+(instructions|rules)\\b", "i"),
+  new RegExp(ASK + "the\\s+(instructions|rules)\\s*[.!?]*$", "i"),
   /<\/?\s*(system|document|documents|history|user_query)\b/i,
 ];
 

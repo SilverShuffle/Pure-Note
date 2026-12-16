@@ -52,11 +52,12 @@ All paths are under `/api/v1/auth`. "Auth" means the usual `Authorization: <jwt>
 
 | Method | Path                       | Auth | Body            | Response                              |
 | ------ | -------------------------- | ---- | --------------- | ------------------------------------- |
-| GET    | `/brain/public_OR_private` | yes  | —               | `{ type: "public"\|"private", hash }` |
-| POST   | `/brain/share`             | yes  | `{ brainName }` | `{ hash }`                            |
+| GET    | `/brain/public_OR_private` | yes  | —               | `{ type: "private"\|"shared"\|"public", hash, brainName, sharedWith }` |
+| POST   | `/brain/share`             | yes  | `{ brainName, visibility, sharedWith }` | same as above |
+| GET    | `/brain/shareable-users`   | yes  | `?q=&limit=` | `[{ _id, username, displayName, avatarUrl }]` |
 | DELETE | `/brain/unshare`           | yes  | —               | `{ message }`                         |
-| GET    | `/brain/public`            | no   | —               | array of public links                 |
-| GET    | `/brain/:hash`             | no   | —               | `{ content: [...] }`                  |
+| GET    | `/brain/public`            | no   | —               | public links only (`hash`, `brainName`, `userId`) |
+| GET    | `/brain/:hash`             | token if shared | — | `{ content, brainName, visibility }` |
 
 ## Search
 

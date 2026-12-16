@@ -23,11 +23,11 @@ export function Navbar({ render }: NavbarProps): ReactElement {
   }, []);
 
   return (
-    <header className="fixed inset-x-0 top-0 z-40 border-b border-line bg-page/85 backdrop-blur-md">
-      <div className="mx-auto flex h-16 max-w-7xl items-center justify-between gap-4 px-4 sm:px-6">
+    <header className="fixed inset-x-0 top-0 z-40 border-b border-line/60 pn-glass">
+      <div className="mx-auto flex h-14 max-w-6xl items-center justify-between gap-4 px-4 sm:px-6">
         <Link href="/" className="flex items-center gap-2.5 text-ink">
           <AppLogo size={30} className="text-brand" />
-          <span className="text-xl font-medium tracking-tight">Pure Note</span>
+          <span className="text-lg font-semibold tracking-tight">Pure Note</span>
         </Link>
 
         <nav className="flex items-center gap-1">
