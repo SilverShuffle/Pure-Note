@@ -3,6 +3,7 @@ import { Request, Response } from "express";
 import { ContentModel, LinkModel, UserModel } from "../models";
 import { BRAIN_VISIBILITIES } from "../models/link.model";
 import { findViewableLink } from "../services/brainAccess.service";
+import { purgeBrainActivity } from "../services/brainActivity.service";
 import { AppError } from "../utils/AppError";
 import { escapeRegex } from "../utils/escapeRegex";
 
@@ -12,13 +13,15 @@ const MAX_RECIPIENTS = 100;
 /** The saved sharing settings in the shape the Share dialog expects. */
 async function shareStatus(userId: string | undefined) {
   const link = await LinkModel.findOne({ userId }).populate("sharedWith", USER_FIELDS);
-  if (!link) return { type: "private", hash: "", brainName: "", sharedWith: [] };
+  if (!link)
+    return { type: "private", hash: "", brainName: "", sharedWith: [], chatEnabled: false };
   const type = link.visibility === "shared" ? "shared" : "public";
   return {
     type,
     hash: link.hash,
     brainName: link.brainName,
     sharedWith: type === "shared" ? link.sharedWith : [],
+    chatEnabled: link.chatEnabled === true,
   };
 }
 
@@ -51,11 +54,27 @@ export async function shareBrain(req: Request, res: Response) {
     sharedWith = ids;
   }
 
+  // Optional: older clients don't send it, and then the saved choice is left as it is.
+  const chatEnabled = typeof req.body?.chatEnabled === "boolean" ? req.body.chatEnabled : undefined;
+
+  // Chat, comments and likes written while the brain was "shared" belong to the people it was shared
+  // with then. Going back to "shared" (possibly with other people) starts a clean slate, so a new
+  // recipient never reads what an earlier group said privately.
+  if (visibility === "shared") {
+    const before = await LinkModel.findOne({ userId: req.userId }).select("visibility").lean();
+    if (before && before.visibility !== "shared") await purgeBrainActivity(before._id, "shared");
+  }
+
   // Creates the link the first time; later changes keep the same hash.
   await LinkModel.updateOne(
     { userId: req.userId },
     {
-      $set: { brainName, visibility, sharedWith },
+      $set: {
+        brainName,
+        visibility,
+        sharedWith,
+        ...(chatEnabled === undefined ? {} : { chatEnabled }),
+      },
       $setOnInsert: { hash: crypto.randomBytes(5).toString("hex") },
     },
     { upsert: true },
@@ -94,7 +113,10 @@ export async function listShareableUsers(req: Request, res: Response) {
 }
 
 export async function unshareBrain(req: Request, res: Response) {
+  const link = await LinkModel.findOne({ userId: req.userId }).select("_id").lean();
   await LinkModel.deleteOne({ userId: req.userId });
+  // Sharing again creates a new link, so what was said here would otherwise stay in the database for good.
+  if (link) await purgeBrainActivity(link._id);
   res.json({ message: "Brain unshared successfully" });
 }
 
@@ -114,5 +136,6 @@ export async function getSharedBrain(req: Request, res: Response) {
     content,
     brainName: link.brainName,
     visibility: link.visibility === "shared" ? "shared" : "public",
+    chatEnabled: link.chatEnabled === true,
   });
 }

@@ -59,6 +59,8 @@ backend/
       ai.controller.ts
       auth.controller.ts
       brain.controller.ts
+      brainChat.controller.ts
+      brainEngagement.controller.ts
       collection.controller.ts
       content.controller.ts
       oauth.controller.ts
@@ -72,9 +74,12 @@ backend/
       rateLimit.ts
     models/
       authTicket.model.ts
+      chatMessage.model.ts
       collection.model.ts
       content.model.ts
       contentChunk.model.ts
+      contentComment.model.ts
+      contentLike.model.ts
       emailVerification.model.ts
       identity.model.ts
       index.ts
@@ -115,6 +120,7 @@ backend/
         types.ts
       account.service.ts
       brainAccess.service.ts
+      brainActivity.service.ts
       collection.service.ts
       email.service.ts
       embedding.service.ts
@@ -137,7 +143,9 @@ backend/
       cookies.ts
       email.ts
       escapeRegex.ts
+      objectId.ts
       platform.ts
+      presentAuthored.ts
       promptGaurd.ts
     app.ts
     server.ts
@@ -147,6 +155,8 @@ backend/
       ai.validation.test.ts
       app.test.ts
       brain.test.ts
+      brainChat.test.ts
+      brainEngagement.test.ts
       content.test.ts
       rateLimit.test.ts
       search.test.ts
@@ -221,7 +231,9 @@ frontend/
         SocialAuth.tsx
       board/
         BoardLayout.tsx
+        BrainChat.tsx
         ContentGrid.tsx
+        ItemComments.tsx
         PublicBoard.tsx
         YouTubeTabs.tsx
       content/
@@ -251,11 +263,14 @@ frontend/
         ThemeProvider.tsx
         ThemeToggle.tsx
       ui/
+        __tests__/
+          Card.test.tsx
         Button.tsx
         Card.tsx
         Field.tsx
         Modal.tsx
     hooks/
+      useBrainEngagement.ts
       useCurrentUser.ts
     icons/
       AllContentIcon.tsx
@@ -280,6 +295,8 @@ frontend/
     lib/
       __tests__/
         authErrors.test.ts
+        brainChat.test.ts
+        brainEngagement.test.ts
         brainSharing.test.ts
         embedUrls.test.ts
         flowState.test.ts
@@ -287,6 +304,8 @@ frontend/
         validation.test.ts
       auth.ts
       authErrors.ts
+      brainChat.ts
+      brainEngagement.ts
       brainSharing.ts
       cn.ts
       collections.ts
@@ -331,6 +350,2369 @@ SECURITY.md
 
 <files>
 This section contains the contents of the repository's files.
+
+<file path="backend/src/controllers/brainChat.controller.ts">
+import { Request, Response } from "express";
+import { z } from "zod";
+import { getUserIdFromToken } from "../middleware/auth";
+import { ChatMessageModel, UserModel } from "../models";
+import { MAX_CHAT_TEXT } from "../models/chatMessage.model";
+import { audienceOf, findViewableLink } from "../services/brainAccess.service";
+import { AppError } from "../utils/AppError";
+import { readId } from "../utils/objectId";
+import {
+  AUTHOR_FIELDS,
+  type Author,
+  type AuthoredRow,
+  presentAuthored,
+} from "../utils/presentAuthored";
+
+const DEFAULT_PAGE = 50;
+const MAX_PAGE = 100;
+
+const bodySchema = z.object({
+  text: z
+    .string({ error: "Write a message" })
+    .trim()
+    .min(1, "Write a message")
+    .max(MAX_CHAT_TEXT, `Messages can be up to ${MAX_CHAT_TEXT} characters`),
+});
+
+type Room = Awaited<ReturnType<typeof findViewableLink>>["link"];
+
+function assertChatOn(link: Room) {
+  if (link.chatEnabled !== true) throw new AppError(403, "Chat is turned off for this brain");
+}
+
+/**
+ * GET /brain/:shareLink/chat
+ *   (no cursor)   the latest messages, oldest first
+ *   ?after=<id>   messages newer than <id>, oldest first (used for polling)
+ *   ?before=<id>  the page of messages older than <id>, oldest first ("load earlier")
+ *
+ * Anyone who may view the brain may read the chat. Only logged-in viewers may post.
+ */
+export async function listChat(req: Request, res: Response) {
+  const { link, ownerId } = await findViewableLink(req, req.params.shareLink);
+  const viewerId = getUserIdFromToken(req.headers.authorization);
+  const room = {
+    enabled: link.chatEnabled === true,
+    canPost: !!viewerId,
+    viewerIsOwner: !!viewerId && viewerId === ownerId,
+  };
+  if (!room.enabled) {
+    res.json({ ...room, messages: [], hasMore: false });
+    return;
+  }
+
+  const after = readId(req.query.after, "after");
+  const before = readId(req.query.before, "before");
+  const limit = Math.min(
+    Math.max(Math.trunc(Number(req.query.limit)) || DEFAULT_PAGE, 1),
+    MAX_PAGE,
+  );
+
+  const filter: Record<string, unknown> = { brainId: link._id, audience: audienceOf(link) };
+  if (after) filter._id = { $gt: after };
+  else if (before) filter._id = { $lt: before };
+
+  // Newest-first for "latest" and "earlier" pages so `limit` keeps the end we want; oldest-first for polling.
+  const rows = (await ChatMessageModel.find(filter)
+    .sort({ _id: after ? 1 : -1 })
+    .limit(limit + 1)
+    .populate("userId", AUTHOR_FIELDS)
+    .lean()) as unknown as AuthoredRow[];
+
+  const hasMore = rows.length > limit;
+  const page = rows.slice(0, limit);
+  if (!after) page.reverse();
+  res.json({ ...room, messages: page.map((r) => presentAuthored(r, ownerId, viewerId)), hasMore });
+}
+
+/** POST /brain/:shareLink/chat  { text } - runs after `auth` and `chatLimiter`. */
+export async function postChat(req: Request, res: Response) {
+  const { link, ownerId } = await findViewableLink(req, req.params.shareLink);
+  assertChatOn(link);
+
+  const parsed = bodySchema.safeParse(req.body);
+  if (!parsed.success)
+    throw new AppError(400, parsed.error.issues[0]?.message ?? "Invalid message");
+
+  const created = await ChatMessageModel.create({
+    brainId: link._id,
+    audience: audienceOf(link),
+    userId: req.userId,
+    text: parsed.data.text,
+  });
+  const author = (await UserModel.findById(req.userId)
+    .select(AUTHOR_FIELDS)
+    .lean()) as Author | null;
+
+  res
+    .status(201)
+    .json(
+      presentAuthored(
+        { _id: created._id, text: created.text, createdAt: created.createdAt, userId: author },
+        ownerId,
+        req.userId ?? null,
+      ),
+    );
+}
+
+/** DELETE /brain/:shareLink/chat/:messageId - authors delete their own messages, the brain owner any. */
+export async function deleteChatMessage(req: Request, res: Response) {
+  const { link, ownerId } = await findViewableLink(req, req.params.shareLink);
+  const id = readId(req.params.messageId, "message id");
+  if (!id) throw new AppError(400, "Invalid message id");
+
+  const isOwner = req.userId === ownerId;
+  // One atomic query: a non-owner can only match their own message, so no existence leak.
+  const { deletedCount } = await ChatMessageModel.deleteOne({
+    _id: id,
+    brainId: link._id,
+    ...(isOwner ? {} : { userId: req.userId }),
+  });
+  if (!deletedCount) throw new AppError(404, "Message not found");
+  res.json({ message: "Message deleted" });
+}
+</file>
+
+<file path="backend/src/controllers/brainEngagement.controller.ts">
+import { Request, Response } from "express";
+import { Types } from "mongoose";
+import { z } from "zod";
+import { getUserIdFromToken } from "../middleware/auth";
+import { ContentCommentModel, ContentLikeModel, ContentModel, UserModel } from "../models";
+import { MAX_COMMENT_TEXT } from "../models/contentComment.model";
+import { audienceOf, findViewableLink } from "../services/brainAccess.service";
+import { AppError } from "../utils/AppError";
+import { readId } from "../utils/objectId";
+import {
+  AUTHOR_FIELDS,
+  type Author,
+  type AuthoredRow,
+  presentAuthored,
+} from "../utils/presentAuthored";
+
+const DEFAULT_PAGE = 20;
+const MAX_PAGE = 50;
+
+const bodySchema = z.object({
+  text: z
+    .string({ error: "Write a comment" })
+    .trim()
+    .min(1, "Write a comment")
+    .max(MAX_COMMENT_TEXT, `Comments can be up to ${MAX_COMMENT_TEXT} characters`),
+});
+
+type Room = Awaited<ReturnType<typeof findViewableLink>>["link"];
+type Count = { _id: Types.ObjectId; n: number };
+
+/** Likes and comments are part of the same switch as the chat (`chatEnabled`). */
+function assertOn(link: Room) {
+  if (link.chatEnabled !== true)
+    throw new AppError(403, "Chat, likes and comments are turned off for this brain");
+}
+
+/** The item must belong to the brain's owner, so nobody can attach activity to someone else's content. */
+async function requireItem(link: Room, raw: unknown) {
+  const id = readId(raw, "content id");
+  if (!id) throw new AppError(400, "Invalid content id");
+  if (!(await ContentModel.exists({ _id: id, userId: link.userId })))
+    throw new AppError(404, "Content not found");
+  return id;
+}
+
+const isDuplicateKey = (e: unknown) => (e as { code?: number } | null)?.code === 11000;
+
+/**
+ * GET /brain/:shareLink/engagement
+ * Like and comment counts for every item of the brain in one call (plus which items the viewer liked),
+ * so a board of any size needs a single request. Items nobody touched are left out.
+ */
+export async function getEngagement(req: Request, res: Response) {
+  const { link, ownerId } = await findViewableLink(req, req.params.shareLink);
+  const viewerId = getUserIdFromToken(req.headers.authorization);
+  const room = {
+    enabled: link.chatEnabled === true,
+    canInteract: !!viewerId,
+    viewerIsOwner: !!viewerId && viewerId === ownerId,
+  };
+  if (!room.enabled) {
+    res.json({ ...room, items: {} });
+    return;
+  }
+
+  const match = { brainId: link._id, audience: audienceOf(link) };
+  const group = [{ $match: match }, { $group: { _id: "$contentId", n: { $sum: 1 } } }];
+  const [likeCounts, commentCounts, mine] = await Promise.all([
+    ContentLikeModel.aggregate<Count>(group),
+    ContentCommentModel.aggregate<Count>(group),
+    viewerId
+      ? (ContentLikeModel.find({ ...match, userId: viewerId })
+          .select("contentId")
+          .lean() as unknown as Promise<{ contentId: Types.ObjectId }[]>)
+      : Promise.resolve([]),
+  ]);
+
+  const items: Record<string, { likes: number; liked: boolean; comments: number }> = {};
+  const slot = (id: Types.ObjectId) =>
+    (items[id.toString()] ??= { likes: 0, liked: false, comments: 0 });
+  for (const c of likeCounts) slot(c._id).likes = c.n;
+  for (const c of commentCounts) slot(c._id).comments = c.n;
+  for (const l of mine) slot(l.contentId).liked = true;
+
+  res.json({ ...room, items });
+}
+
+/** PUT /brain/:shareLink/content/:contentId/like - safe to repeat: the item ends up liked once. */
+export async function addLike(req: Request, res: Response) {
+  const { link } = await findViewableLink(req, req.params.shareLink);
+  assertOn(link);
+  const contentId = await requireItem(link, req.params.contentId);
+  const audience = audienceOf(link);
+
+  try {
+    await ContentLikeModel.updateOne(
+      { contentId, userId: req.userId, audience },
+      { $setOnInsert: { brainId: link._id } },
+      { upsert: true },
+    );
+  } catch (e) {
+    // Two taps at once can both try to insert; the unique index keeps one, which is what we want.
+    if (!isDuplicateKey(e)) throw e;
+  }
+  res.json({ liked: true, likes: await ContentLikeModel.countDocuments({ contentId, audience }) });
+}
+
+/** DELETE /brain/:shareLink/content/:contentId/like - allowed even when likes were switched off. */
+export async function removeLike(req: Request, res: Response) {
+  const { link } = await findViewableLink(req, req.params.shareLink);
+  const contentId = await requireItem(link, req.params.contentId);
+  const audience = audienceOf(link);
+
+  await ContentLikeModel.deleteOne({ contentId, userId: req.userId, audience });
+  res.json({ liked: false, likes: await ContentLikeModel.countDocuments({ contentId, audience }) });
+}
+
+/**
+ * GET /brain/:shareLink/content/:contentId/comments
+ *   (no cursor)   the newest comments, newest first
+ *   ?before=<id>  the page of comments older than <id>, newest first ("load more")
+ */
+export async function listComments(req: Request, res: Response) {
+  const { link, ownerId } = await findViewableLink(req, req.params.shareLink);
+  const viewerId = getUserIdFromToken(req.headers.authorization);
+  const room = {
+    enabled: link.chatEnabled === true,
+    canPost: !!viewerId,
+    viewerIsOwner: !!viewerId && viewerId === ownerId,
+  };
+  if (!room.enabled) {
+    res.json({ ...room, comments: [], hasMore: false });
+    return;
+  }
+
+  const contentId = await requireItem(link, req.params.contentId);
+  const before = readId(req.query.before, "before");
+  const limit = Math.min(
+    Math.max(Math.trunc(Number(req.query.limit)) || DEFAULT_PAGE, 1),
+    MAX_PAGE,
+  );
+
+  const filter: Record<string, unknown> = {
+    brainId: link._id,
+    contentId,
+    audience: audienceOf(link),
+  };
+  if (before) filter._id = { $lt: before };
+
+  const rows = (await ContentCommentModel.find(filter)
+    .sort({ _id: -1 })
+    .limit(limit + 1)
+    .populate("userId", AUTHOR_FIELDS)
+    .lean()) as unknown as AuthoredRow[];
+
+  res.json({
+    ...room,
+    comments: rows.slice(0, limit).map((r) => presentAuthored(r, ownerId, viewerId)),
+    hasMore: rows.length > limit,
+  });
+}
+
+/** POST /brain/:shareLink/content/:contentId/comments  { text } - runs after `auth` and `chatLimiter`. */
+export async function postComment(req: Request, res: Response) {
+  const { link, ownerId } = await findViewableLink(req, req.params.shareLink);
+  assertOn(link);
+  const contentId = await requireItem(link, req.params.contentId);
+
+  const parsed = bodySchema.safeParse(req.body);
+  if (!parsed.success)
+    throw new AppError(400, parsed.error.issues[0]?.message ?? "Invalid comment");
+
+  const created = await ContentCommentModel.create({
+    brainId: link._id,
+    contentId,
+    audience: audienceOf(link),
+    userId: req.userId,
+    text: parsed.data.text,
+  });
+  const author = (await UserModel.findById(req.userId)
+    .select(AUTHOR_FIELDS)
+    .lean()) as Author | null;
+
+  res
+    .status(201)
+    .json(
+      presentAuthored(
+        { _id: created._id, text: created.text, createdAt: created.createdAt, userId: author },
+        ownerId,
+        req.userId ?? null,
+      ),
+    );
+}
+
+/** DELETE /brain/:shareLink/content/:contentId/comments/:commentId - authors delete their own, the brain owner any. */
+export async function deleteComment(req: Request, res: Response) {
+  const { link, ownerId } = await findViewableLink(req, req.params.shareLink);
+  const contentId = readId(req.params.contentId, "content id");
+  const id = readId(req.params.commentId, "comment id");
+  if (!contentId || !id) throw new AppError(400, "Invalid id");
+
+  const isOwner = req.userId === ownerId;
+  // One atomic query: a non-owner can only match their own comment, so no existence leak.
+  const { deletedCount } = await ContentCommentModel.deleteOne({
+    _id: id,
+    brainId: link._id,
+    contentId,
+    ...(isOwner ? {} : { userId: req.userId }),
+  });
+  if (!deletedCount) throw new AppError(404, "Comment not found");
+  res.json({ message: "Comment deleted" });
+}
+</file>
+
+<file path="backend/src/models/chatMessage.model.ts">
+import mongoose, { model, Schema } from "mongoose";
+
+export const CHAT_AUDIENCES = ["public", "shared"] as const;
+export type ChatAudience = (typeof CHAT_AUDIENCES)[number];
+
+export const MAX_CHAT_TEXT = 1000;
+
+/**
+ * One message in a brain's chat room. The room is the brain's link (`brainId`).
+ *
+ * `audience` records who could read the room when the message was posted. Readers only ever see
+ * messages whose audience matches the brain's current visibility, so switching a brain from
+ * "shared" to "public" never exposes what the invited people said privately (and vice versa).
+ */
+const chatMessageSchema = new Schema(
+  {
+    brainId: { type: mongoose.Types.ObjectId, ref: "Links", required: true },
+    audience: { type: String, enum: CHAT_AUDIENCES, required: true },
+    userId: { type: mongoose.Types.ObjectId, ref: "User", required: true },
+    text: { type: String, required: true, maxlength: MAX_CHAT_TEXT },
+  },
+  { timestamps: { createdAt: true, updatedAt: false } },
+);
+
+// "Latest messages of this room" and "messages after this id".
+chatMessageSchema.index({ brainId: 1, audience: 1, _id: -1 });
+
+export const ChatMessageModel = model("ChatMessage", chatMessageSchema);
+</file>
+
+<file path="backend/src/models/contentComment.model.ts">
+import mongoose, { model, Schema } from "mongoose";
+import { CHAT_AUDIENCES } from "./chatMessage.model";
+
+export const MAX_COMMENT_TEXT = 500;
+
+/**
+ * A comment on one item of a brain. `audience` works like it does for chat messages: readers only
+ * see comments written for the brain's current visibility.
+ */
+const contentCommentSchema = new Schema(
+  {
+    brainId: { type: mongoose.Types.ObjectId, ref: "Links", required: true },
+    contentId: { type: mongoose.Types.ObjectId, ref: "Content", required: true },
+    audience: { type: String, enum: CHAT_AUDIENCES, required: true },
+    userId: { type: mongoose.Types.ObjectId, ref: "User", required: true },
+    text: { type: String, required: true, maxlength: MAX_COMMENT_TEXT },
+  },
+  { timestamps: { createdAt: true, updatedAt: false } },
+);
+
+// "Latest comments of this item".
+contentCommentSchema.index({ contentId: 1, audience: 1, _id: -1 });
+// "Comment counts for the whole brain".
+contentCommentSchema.index({ brainId: 1, audience: 1 });
+
+export const ContentCommentModel = model("ContentComment", contentCommentSchema);
+</file>
+
+<file path="backend/src/models/contentLike.model.ts">
+import mongoose, { model, Schema } from "mongoose";
+import { CHAT_AUDIENCES } from "./chatMessage.model";
+
+/**
+ * One person's like on one item of a brain. The brain is the link (`brainId`).
+ *
+ * `audience` works like it does for chat messages: it records who could see the brain when the like
+ * was given, and readers only count likes whose audience matches the brain's current visibility.
+ */
+const contentLikeSchema = new Schema(
+  {
+    brainId: { type: mongoose.Types.ObjectId, ref: "Links", required: true },
+    contentId: { type: mongoose.Types.ObjectId, ref: "Content", required: true },
+    audience: { type: String, enum: CHAT_AUDIENCES, required: true },
+    userId: { type: mongoose.Types.ObjectId, ref: "User", required: true },
+  },
+  { timestamps: { createdAt: true, updatedAt: false } },
+);
+
+// One like per person per item (and audience): makes "like" safe to repeat.
+contentLikeSchema.index({ contentId: 1, audience: 1, userId: 1 }, { unique: true });
+// "Counts for the whole brain" and "what did I like here".
+contentLikeSchema.index({ brainId: 1, audience: 1, userId: 1 });
+
+export const ContentLikeModel = model("ContentLike", contentLikeSchema);
+</file>
+
+<file path="backend/src/services/brainActivity.service.ts">
+import type { Types } from "mongoose";
+import { ChatMessageModel, ContentCommentModel, ContentLikeModel } from "../models";
+import type { ChatAudience } from "../models/chatMessage.model";
+
+/**
+ * Removes the chat, comments and likes of a brain. Without `audience` everything goes (the brain was
+ * unshared); with it only what was written for that audience goes.
+ */
+export async function purgeBrainActivity(brainId: Types.ObjectId, audience?: ChatAudience) {
+  const filter = audience ? { brainId, audience } : { brainId };
+  await Promise.all([
+    ChatMessageModel.deleteMany(filter),
+    ContentCommentModel.deleteMany(filter),
+    ContentLikeModel.deleteMany(filter),
+  ]);
+}
+
+/** Removes the comments and likes of one item (it was deleted). */
+export async function purgeContentActivity(contentId: Types.ObjectId | string) {
+  await Promise.all([
+    ContentCommentModel.deleteMany({ contentId }),
+    ContentLikeModel.deleteMany({ contentId }),
+  ]);
+}
+</file>
+
+<file path="backend/src/utils/objectId.ts">
+import { Types } from "mongoose";
+import { AppError } from "./AppError";
+
+const OBJECT_ID = /^[a-f\d]{24}$/i;
+
+/** Reads an optional ObjectId from a query/param value. Anything else is a 400, never a Mongo cast error. */
+export function readId(raw: unknown, label: string): Types.ObjectId | undefined {
+  if (raw === undefined || raw === "") return undefined;
+  if (typeof raw !== "string" || !OBJECT_ID.test(raw)) throw new AppError(400, `Invalid ${label}`);
+  return new Types.ObjectId(raw);
+}
+</file>
+
+<file path="backend/src/utils/presentAuthored.ts">
+import { Types } from "mongoose";
+
+/** Fields to populate when a row shows who wrote it. */
+export const AUTHOR_FIELDS = "username displayName avatarUrl";
+
+export interface Author {
+  _id: Types.ObjectId;
+  username: string;
+  displayName?: string | null;
+  avatarUrl?: string | null;
+}
+
+/** A chat message or a comment with its author populated. */
+export interface AuthoredRow {
+  _id: Types.ObjectId;
+  text: string;
+  createdAt: Date;
+  /** Populated author; null when the account no longer exists. */
+  userId: Author | null;
+}
+
+/** The shape the client gets for a chat message or a comment. */
+export function presentAuthored(row: AuthoredRow, ownerId: string, viewerId: string | null) {
+  const author = row.userId;
+  const authorId = author?._id.toString() ?? null;
+  return {
+    _id: row._id.toString(),
+    text: row.text,
+    createdAt: row.createdAt,
+    user: author
+      ? {
+          _id: authorId,
+          username: author.username,
+          displayName: author.displayName ?? null,
+          avatarUrl: author.avatarUrl ?? null,
+        }
+      : null,
+    fromOwner: authorId === ownerId,
+    mine: !!viewerId && authorId === viewerId,
+  };
+}
+</file>
+
+<file path="backend/test/api/brainChat.test.ts">
+import "../helpers/env";
+import "../helpers/fakeEmbedding";
+import assert from "node:assert/strict";
+import { afterEach, mock, test } from "node:test";
+import request from "supertest";
+import { app } from "../../src/app";
+import { ChatMessageModel, LinkModel, UserModel } from "../../src/models";
+import { newId, query, tokenFor } from "../helpers/http";
+
+afterEach(() => mock.restoreAll());
+
+const [owner, friend, stranger] = [newId(), newId(), newId()];
+const as = (id: unknown, r: request.Test) =>
+  r.set("Authorization", `Bearer ${tokenFor(id as string)}`);
+
+const brainId = newId();
+const links: Record<string, any> = {
+  pub: {
+    _id: brainId,
+    hash: "pub",
+    userId: owner,
+    visibility: "public",
+    chatEnabled: true,
+    sharedWith: [],
+  },
+  off: {
+    _id: brainId,
+    hash: "off",
+    userId: owner,
+    visibility: "public",
+    chatEnabled: false,
+    sharedWith: [],
+  },
+  legacy: { _id: brainId, hash: "legacy", userId: owner, sharedWith: [] },
+  sh: {
+    _id: brainId,
+    hash: "sh",
+    userId: owner,
+    visibility: "shared",
+    chatEnabled: true,
+    sharedWith: [friend],
+  },
+};
+const stubLinks = () =>
+  mock.method(LinkModel, "findOne", (({ hash }: any) => query(links[hash] ?? null)) as never);
+
+const row = (text: string, by: unknown, name = "sam") => ({
+  _id: newId(),
+  text,
+  createdAt: new Date("2026-12-01T10:00:00Z"),
+  userId: by ? { _id: by, username: name } : null,
+});
+const stubFind = (rows: object[]) => {
+  const q = query(rows);
+  const find = mock.method(ChatMessageModel, "find", (() => q) as never);
+  return { q, find };
+};
+const url = (hash: string, qs = "") => `/api/v1/brain/${hash}/chat${qs}`;
+
+// ---------- GET ----------
+
+test("GET chat follows the brain's access rules", async () => {
+  stubLinks();
+  stubFind([row("secret chat line", friend)]);
+  const get = (hash: string, who?: unknown) => {
+    const r = request(app).get(url(hash));
+    return who ? as(who, r) : r;
+  };
+  assert.equal((await get("pub")).status, 200, "public: anyone can read");
+  assert.equal((await get("sh")).status, 401, "shared: anonymous");
+  assert.equal((await get("sh", stranger)).status, 403, "shared: not invited");
+  assert.equal((await get("sh", friend)).status, 200, "shared: invited");
+  assert.equal((await get("sh", owner)).status, 200, "shared: owner");
+  assert.equal((await get("missing")).status, 404);
+  assert.ok(
+    !JSON.stringify((await get("sh", stranger)).body).includes("secret chat line"),
+    "no messages leak",
+  );
+});
+
+test("GET chat is off unless the owner turned it on (including links from before chat existed)", async () => {
+  stubLinks();
+  const { find } = stubFind([row("hi", friend)]);
+  for (const hash of ["off", "legacy"]) {
+    const res = await request(app).get(url(hash));
+    assert.equal(res.status, 200);
+    assert.equal(res.body.enabled, false);
+    assert.deepEqual(res.body.messages, []);
+  }
+  assert.equal(find.mock.callCount(), 0, "nothing is read from the database");
+});
+
+test("GET chat returns the latest page oldest-first, with author info and ownership flags", async () => {
+  stubLinks();
+  const newest = row("second", owner, "boss");
+  const older = row("first", friend, "sam");
+  const { find, q } = stubFind([newest, older]); // the query is sorted newest-first
+  const res = await as(friend, request(app).get(url("sh")));
+
+  assert.deepEqual(
+    res.body.messages.map((m: any) => m.text),
+    ["first", "second"],
+  );
+  const [first, second] = res.body.messages;
+  assert.equal(first.mine, true);
+  assert.equal(first.fromOwner, false);
+  assert.equal(second.fromOwner, true);
+  assert.equal(res.body.canPost, true);
+  assert.equal(res.body.viewerIsOwner, false);
+  assert.equal(first.user.displayName, null);
+
+  const filter = find.mock.calls[0].arguments[0] as any;
+  assert.equal(filter.brainId, brainId);
+  assert.equal(filter.audience, "shared");
+  assert.deepEqual(q.calls.sort[0], { _id: -1 });
+  assert.equal(q.calls.limit[0], 51, "asks for one extra row to learn if there are more");
+});
+
+test("GET chat reports whether older messages exist and never returns the extra row", async () => {
+  stubLinks();
+  stubFind(Array.from({ length: 3 }, (_, i) => row(`m${i}`, friend)));
+  const res = await request(app).get(url("pub", "?limit=2"));
+  assert.equal(res.body.messages.length, 2);
+  assert.equal(res.body.hasMore, true);
+});
+
+test("GET chat only shows messages written for the brain's current audience", async () => {
+  stubLinks();
+  const { find } = stubFind([]);
+  await request(app).get(url("pub"));
+  await request(app).get(url("legacy")); // no visibility stored = public
+  // legacy is chat-off, so only the public brain reaches the database
+  assert.equal((find.mock.calls[0].arguments[0] as any).audience, "public");
+});
+
+test("GET chat paginates with after/before cursors and rejects malformed ones", async () => {
+  stubLinks();
+  const cursor = newId().toString();
+
+  let { find, q } = stubFind([]);
+  await request(app).get(url("pub", `?after=${cursor}`));
+  assert.equal((find.mock.calls[0].arguments[0] as any)._id.$gt.toString(), cursor);
+  assert.deepEqual(q.calls.sort[0], { _id: 1 }, "polling reads oldest-first");
+
+  mock.restoreAll();
+  stubLinks();
+  ({ find, q } = stubFind([]));
+  await request(app).get(url("pub", `?before=${cursor}`));
+  assert.equal((find.mock.calls[0].arguments[0] as any)._id.$lt.toString(), cursor);
+
+  // Express parses `after[$ne]=x` as an unrelated key, so no operator can reach the query.
+  const ignored = await request(app).get(url("pub", "?after[$ne]=x"));
+  assert.equal(ignored.status, 200);
+  assert.equal((find.mock.calls.at(-1)!.arguments[0] as any)._id, undefined);
+
+  for (const bad of ["?after=nope", "?before=%7B%22%24ne%22%3Anull%7D", "?after=a&after=b"]) {
+    assert.equal((await request(app).get(url("pub", bad))).status, 400, bad);
+  }
+});
+
+test("GET chat clamps the page size", async () => {
+  stubLinks();
+  const { q } = stubFind([]);
+  await request(app).get(url("pub", "?limit=9999"));
+  assert.equal(q.calls.limit[0], 101);
+  await request(app).get(url("pub", "?limit=-3"));
+  assert.equal(q.calls.limit[0], 2);
+  await request(app).get(url("pub", "?limit=abc"));
+  assert.equal(q.calls.limit[0], 51);
+});
+
+// ---------- POST ----------
+
+function stubPost() {
+  stubLinks();
+  const create = mock.method(ChatMessageModel, "create", (async (doc: any) => ({
+    _id: newId(),
+    createdAt: new Date(),
+    ...doc,
+  })) as never);
+  mock.method(UserModel, "findById", (() => query({ _id: friend, username: "sam" })) as never);
+  return create;
+}
+const post = (hash: string, who: unknown, body: unknown) =>
+  as(who, request(app).post(url(hash))).send(body as object);
+
+test("POST chat needs a login", async () => {
+  const create = stubPost();
+  const res = await request(app).post(url("pub")).send({ text: "hi" });
+  assert.equal(res.status, 403);
+  assert.equal(create.mock.callCount(), 0);
+});
+
+test("POST chat saves a trimmed message for the viewer and tags it with the brain's audience", async () => {
+  const create = stubPost();
+  const res = await post("pub", friend, { text: "  hello there \n" });
+  assert.equal(res.status, 201);
+  assert.equal(res.body.text, "hello there");
+  assert.equal(res.body.mine, true);
+  assert.equal(res.body.user.username, "sam");
+  assert.deepEqual(create.mock.calls[0].arguments[0], {
+    brainId,
+    audience: "public",
+    userId: friend.toString(),
+    text: "hello there",
+  });
+
+  const shared = await post("sh", friend, { text: "psst" });
+  assert.equal(shared.status, 201);
+  assert.equal((create.mock.calls[1].arguments[0] as any).audience, "shared");
+});
+
+test("POST chat refuses people who can't open the brain, and brains with chat off", async () => {
+  const create = stubPost();
+  assert.equal((await post("sh", stranger, { text: "hi" })).status, 403);
+  assert.equal((await post("off", friend, { text: "hi" })).status, 403);
+  assert.equal((await post("legacy", friend, { text: "hi" })).status, 403);
+  assert.equal((await post("missing", friend, { text: "hi" })).status, 404);
+  assert.equal(create.mock.callCount(), 0);
+});
+
+test("POST chat rejects empty, oversized and non-string messages with 400", async () => {
+  const create = stubPost();
+  const cases: [string, unknown][] = [
+    ["no body", {}],
+    ["blank", { text: "   " }],
+    ["too long", { text: "x".repeat(1001) }],
+    ["number", { text: 5 }],
+    ["NoSQL operator", { text: { $ne: null } }],
+  ];
+  for (const [name, body] of cases)
+    assert.equal((await post("pub", friend, body)).status, 400, name);
+  assert.equal(
+    (await post("pub", friend, { text: "x".repeat(1000) })).status,
+    201,
+    "exactly the limit is fine",
+  );
+  assert.equal(create.mock.callCount(), 1);
+});
+
+test("POST chat returns raw text for the client to escape (no HTML is interpreted server-side)", async () => {
+  stubPost();
+  const res = await post("pub", friend, { text: "<img src=x onerror=alert(1)>" });
+  assert.equal(res.body.text, "<img src=x onerror=alert(1)>");
+});
+
+// ---------- DELETE ----------
+
+function stubDelete(deletedCount = 1) {
+  stubLinks();
+  return mock.method(ChatMessageModel, "deleteOne", (async () => ({ deletedCount })) as never);
+}
+const del = (hash: string, who: unknown, id: string) =>
+  as(who, request(app).delete(url(hash, `/${id}`)));
+
+test("DELETE chat: authors may delete only their own message", async () => {
+  const deleteOne = stubDelete();
+  const id = newId().toString();
+  assert.equal((await del("pub", friend, id)).status, 200);
+  const filter = deleteOne.mock.calls[0].arguments[0] as any;
+  assert.equal(filter._id.toString(), id);
+  assert.equal(filter.brainId, brainId, "scoped to this brain's room");
+  assert.equal(filter.userId, friend.toString(), "scoped to the caller's own messages");
+});
+
+test("DELETE chat: the brain owner can remove anyone's message", async () => {
+  const deleteOne = stubDelete();
+  assert.equal((await del("pub", owner, newId().toString())).status, 200);
+  assert.ok(!("userId" in (deleteOne.mock.calls[0].arguments[0] as object)));
+});
+
+test("DELETE chat: 404 when nothing matched, 400 for a bad id, login required", async () => {
+  stubDelete(0);
+  assert.equal((await del("pub", friend, newId().toString())).status, 404);
+  assert.equal((await del("pub", friend, "nope")).status, 400);
+  const anon = await request(app).delete(url("pub", `/${newId()}`));
+  assert.equal(anon.status, 403);
+});
+
+test("DELETE chat respects shared-brain access", async () => {
+  const deleteOne = stubDelete();
+  assert.equal((await del("sh", stranger, newId().toString())).status, 403);
+  assert.equal(deleteOne.mock.callCount(), 0);
+});
+</file>
+
+<file path="backend/test/api/brainEngagement.test.ts">
+import "../helpers/env";
+import "../helpers/fakeEmbedding";
+import assert from "node:assert/strict";
+import { afterEach, mock, test } from "node:test";
+import request from "supertest";
+import { app } from "../../src/app";
+import {
+  ContentCommentModel,
+  ContentLikeModel,
+  ContentModel,
+  LinkModel,
+  UserModel,
+} from "../../src/models";
+import { newId, query, tokenFor } from "../helpers/http";
+
+afterEach(() => mock.restoreAll());
+
+const [owner, friend, stranger] = [newId(), newId(), newId()];
+const as = (id: unknown, r: request.Test) =>
+  r.set("Authorization", `Bearer ${tokenFor(id as string)}`);
+
+const brainId = newId();
+const itemId = newId();
+const links: Record<string, any> = {
+  pub: {
+    _id: brainId,
+    hash: "pub",
+    userId: owner,
+    visibility: "public",
+    chatEnabled: true,
+    sharedWith: [],
+  },
+  off: {
+    _id: brainId,
+    hash: "off",
+    userId: owner,
+    visibility: "public",
+    chatEnabled: false,
+    sharedWith: [],
+  },
+  legacy: { _id: brainId, hash: "legacy", userId: owner, sharedWith: [] },
+  sh: {
+    _id: brainId,
+    hash: "sh",
+    userId: owner,
+    visibility: "shared",
+    chatEnabled: true,
+    sharedWith: [friend],
+  },
+};
+const stubLinks = () =>
+  mock.method(LinkModel, "findOne", (({ hash }: any) => query(links[hash] ?? null)) as never);
+/** `exists` answers whether the item belongs to the brain's owner. */
+const stubItem = (found = true) =>
+  mock.method(ContentModel, "exists", (async () => (found ? { _id: itemId } : null)) as never);
+
+const base = (hash: string) => `/api/v1/brain/${hash}`;
+const item = (hash: string, rest = "") => `${base(hash)}/content/${itemId}${rest}`;
+const get = (url: string, who?: unknown) => {
+  const r = request(app).get(url);
+  return who ? as(who, r) : r;
+};
+
+// ---------- GET /engagement ----------
+
+function stubCounts(likes: object[], comments: object[], mine: object[] = []) {
+  const aggregate = (rows: object[]) => (() => Promise.resolve(rows)) as never;
+  const likeAgg = mock.method(ContentLikeModel, "aggregate", aggregate(likes));
+  const commentAgg = mock.method(ContentCommentModel, "aggregate", aggregate(comments));
+  const find = mock.method(ContentLikeModel, "find", (() => query(mine)) as never);
+  return { likeAgg, commentAgg, find };
+}
+
+test("GET engagement follows the brain's access rules", async () => {
+  stubLinks();
+  stubCounts([], []);
+  assert.equal((await get(base("pub") + "/engagement")).status, 200, "public: anyone");
+  assert.equal((await get(base("sh") + "/engagement")).status, 401, "shared: anonymous");
+  assert.equal(
+    (await get(base("sh") + "/engagement", stranger)).status,
+    403,
+    "shared: not invited",
+  );
+  assert.equal((await get(base("sh") + "/engagement", friend)).status, 200, "shared: invited");
+  assert.equal((await get(base("missing") + "/engagement")).status, 404);
+});
+
+test("GET engagement merges likes, comments and the viewer's own likes per item", async () => {
+  stubLinks();
+  const other = newId();
+  const { likeAgg, find } = stubCounts(
+    [
+      { _id: itemId, n: 3 },
+      { _id: other, n: 1 },
+    ],
+    [{ _id: itemId, n: 2 }],
+    [{ contentId: other }],
+  );
+  const res = await get(base("pub") + "/engagement", friend);
+  assert.equal(res.status, 200);
+  assert.equal(res.body.enabled, true);
+  assert.equal(res.body.canInteract, true);
+  assert.deepEqual(res.body.items[itemId.toString()], { likes: 3, liked: false, comments: 2 });
+  assert.deepEqual(res.body.items[other.toString()], { likes: 1, liked: true, comments: 0 });
+
+  const [{ $match }] = likeAgg.mock.calls[0].arguments[0] as any[];
+  assert.equal($match.brainId, brainId);
+  assert.equal($match.audience, "public", "only what was written for the current audience");
+  assert.equal((find.mock.calls[0].arguments[0] as any).userId, friend.toString());
+});
+
+test("GET engagement for an anonymous viewer reads counts but can't interact", async () => {
+  stubLinks();
+  const { find } = stubCounts([{ _id: itemId, n: 1 }], []);
+  const res = await get(base("pub") + "/engagement");
+  assert.equal(res.body.canInteract, false);
+  assert.equal(res.body.items[itemId.toString()].liked, false);
+  assert.equal(find.mock.callCount(), 0, "no per-user lookup without a login");
+});
+
+test("GET engagement uses the shared audience for shared brains and is empty when switched off", async () => {
+  stubLinks();
+  const { likeAgg } = stubCounts([], []);
+  await get(base("sh") + "/engagement", friend);
+  assert.equal((likeAgg.mock.calls[0].arguments[0] as any[])[0].$match.audience, "shared");
+
+  likeAgg.mock.resetCalls();
+  for (const hash of ["off", "legacy"]) {
+    const res = await get(base(hash) + "/engagement");
+    assert.equal(res.status, 200);
+    assert.equal(res.body.enabled, false);
+    assert.deepEqual(res.body.items, {});
+  }
+  assert.equal(likeAgg.mock.callCount(), 0, "nothing is read when switched off");
+});
+
+// ---------- PUT / DELETE like ----------
+
+function stubLike(count = 1) {
+  stubLinks();
+  stubItem();
+  const updateOne = mock.method(ContentLikeModel, "updateOne", (async () => ({})) as never);
+  const deleteOne = mock.method(ContentLikeModel, "deleteOne", (async () => ({})) as never);
+  const countDocuments = mock.method(
+    ContentLikeModel,
+    "countDocuments",
+    (async () => count) as never,
+  );
+  return { updateOne, deleteOne, countDocuments };
+}
+const put = (hash: string, who?: unknown) => {
+  const r = request(app).put(item(hash, "/like"));
+  return who ? as(who, r) : r;
+};
+const unlike = (hash: string, who: unknown) => as(who, request(app).delete(item(hash, "/like")));
+
+test("PUT like needs a login and access to the brain", async () => {
+  const { updateOne } = stubLike();
+  assert.equal((await put("pub")).status, 403, "anonymous");
+  assert.equal((await put("sh", stranger)).status, 403, "not invited");
+  assert.equal((await put("missing", friend)).status, 404);
+  assert.equal(updateOne.mock.callCount(), 0);
+});
+
+test("PUT like is idempotent: one upsert keyed by item, person and audience", async () => {
+  const { updateOne } = stubLike(4);
+  const res = await put("pub", friend);
+  assert.equal(res.status, 200);
+  assert.deepEqual(res.body, { liked: true, likes: 4 });
+  const [filter, update, options] = updateOne.mock.calls[0].arguments as any[];
+  assert.deepEqual(filter, { contentId: itemId, userId: friend.toString(), audience: "public" });
+  assert.deepEqual(update, { $setOnInsert: { brainId } });
+  assert.equal(options.upsert, true);
+
+  await put("sh", friend);
+  assert.equal((updateOne.mock.calls[1].arguments[0] as any).audience, "shared");
+});
+
+test("PUT like survives a double tap that races on the unique index", async () => {
+  const { updateOne } = stubLike();
+  updateOne.mock.mockImplementation((async () => {
+    throw Object.assign(new Error("E11000 duplicate key"), { code: 11000 });
+  }) as never);
+  assert.equal((await put("pub", friend)).status, 200);
+
+  mock.method(console, "error", () => {}); // hide the expected "db down" log
+  updateOne.mock.mockImplementation((async () => {
+    throw new Error("db down");
+  }) as never);
+  assert.equal((await put("pub", friend)).status, 500, "other errors are not swallowed");
+});
+
+test("PUT like is refused when likes are off, and for items that aren't the owner's", async () => {
+  const { updateOne } = stubLike();
+  assert.equal((await put("off", friend)).status, 403);
+  assert.equal((await put("legacy", friend)).status, 403);
+  stubItem(false);
+  assert.equal((await put("pub", friend)).status, 404);
+  assert.equal(
+    (await as(friend, request(app).put(`${base("pub")}/content/nope/like`))).status,
+    400,
+  );
+  assert.equal(updateOne.mock.callCount(), 0);
+});
+
+test("DELETE like only removes the caller's own like, even when likes are off", async () => {
+  const { deleteOne } = stubLike(0);
+  const res = await unlike("off", friend);
+  assert.equal(res.status, 200);
+  assert.deepEqual(res.body, { liked: false, likes: 0 });
+  assert.deepEqual(deleteOne.mock.calls[0].arguments[0], {
+    contentId: itemId,
+    userId: friend.toString(),
+    audience: "public",
+  });
+  assert.equal((await as(friend, request(app).delete(item("pub", "/like")))).status, 200);
+  assert.equal((await request(app).delete(item("pub", "/like"))).status, 403, "login required");
+});
+
+// ---------- GET comments ----------
+
+const row = (text: string, by: unknown, name = "sam") => ({
+  _id: newId(),
+  text,
+  createdAt: new Date("2026-12-01T10:00:00Z"),
+  userId: by ? { _id: by, username: name } : null,
+});
+function stubFind(rows: object[]) {
+  stubLinks();
+  stubItem();
+  const q = query(rows);
+  const find = mock.method(ContentCommentModel, "find", (() => q) as never);
+  return { q, find };
+}
+
+test("GET comments follows the brain's access rules and never leaks when blocked", async () => {
+  stubFind([row("secret comment", friend)]);
+  const url = (hash: string) => item(hash, "/comments");
+  assert.equal((await get(url("pub"))).status, 200);
+  assert.equal((await get(url("sh"))).status, 401);
+  assert.equal((await get(url("sh"), stranger)).status, 403);
+  assert.equal((await get(url("sh"), friend)).status, 200);
+  assert.ok(!JSON.stringify((await get(url("sh"), stranger)).body).includes("secret comment"));
+});
+
+test("GET comments is empty (and reads nothing) when switched off", async () => {
+  const { find } = stubFind([row("hi", friend)]);
+  for (const hash of ["off", "legacy"]) {
+    const res = await get(item(hash, "/comments"));
+    assert.equal(res.status, 200);
+    assert.equal(res.body.enabled, false);
+    assert.deepEqual(res.body.comments, []);
+  }
+  assert.equal(find.mock.callCount(), 0);
+});
+
+test("GET comments returns newest first with author info, scoped to brain, item and audience", async () => {
+  const newest = row("second", owner, "boss");
+  const older = row("first", friend, "sam");
+  const { find, q } = stubFind([newest, older]);
+  const res = await get(item("sh", "/comments"), friend);
+
+  assert.deepEqual(
+    res.body.comments.map((c: any) => c.text),
+    ["second", "first"],
+  );
+  const [second, first] = res.body.comments;
+  assert.equal(second.fromOwner, true);
+  assert.equal(first.mine, true);
+  assert.equal(res.body.canPost, true);
+  assert.equal(res.body.viewerIsOwner, false);
+
+  const filter = find.mock.calls[0].arguments[0] as any;
+  assert.equal(filter.brainId, brainId);
+  assert.equal(filter.contentId.toString(), itemId.toString());
+  assert.equal(filter.audience, "shared");
+  assert.deepEqual(q.calls.sort[0], { _id: -1 });
+});
+
+test("GET comments pages with ?before, reports hasMore and rejects malformed cursors", async () => {
+  const { find, q } = stubFind(Array.from({ length: 3 }, (_, i) => row(`c${i}`, friend)));
+  const res = await get(item("pub", "/comments?limit=2"));
+  assert.equal(res.body.comments.length, 2);
+  assert.equal(res.body.hasMore, true);
+  assert.equal(q.calls.limit[0], 3);
+
+  const cursor = newId().toString();
+  await get(item("pub", `/comments?before=${cursor}`));
+  assert.equal((find.mock.calls.at(-1)!.arguments[0] as any)._id.$lt.toString(), cursor);
+
+  for (const bad of ["?before=nope", "?before=a&before=b"])
+    assert.equal((await get(item("pub", `/comments${bad}`))).status, 400, bad);
+
+  await get(item("pub", "/comments?limit=9999"));
+  assert.equal(q.calls.limit[0], 51, "clamped to the maximum page");
+});
+
+// ---------- POST comment ----------
+
+function stubPost() {
+  stubLinks();
+  stubItem();
+  const create = mock.method(ContentCommentModel, "create", (async (doc: any) => ({
+    _id: newId(),
+    createdAt: new Date(),
+    ...doc,
+  })) as never);
+  mock.method(UserModel, "findById", (() => query({ _id: friend, username: "sam" })) as never);
+  return create;
+}
+const post = (hash: string, who: unknown, body: unknown) =>
+  as(who, request(app).post(item(hash, "/comments"))).send(body as object);
+
+test("POST comment needs a login", async () => {
+  const create = stubPost();
+  const res = await request(app).post(item("pub", "/comments")).send({ text: "hi" });
+  assert.equal(res.status, 403);
+  assert.equal(create.mock.callCount(), 0);
+});
+
+test("POST comment saves a trimmed comment for the viewer, tagged with item and audience", async () => {
+  const create = stubPost();
+  const res = await post("pub", friend, { text: "  nice find \n" });
+  assert.equal(res.status, 201);
+  assert.equal(res.body.text, "nice find");
+  assert.equal(res.body.mine, true);
+  assert.equal(res.body.user.username, "sam");
+  assert.deepEqual(create.mock.calls[0].arguments[0], {
+    brainId,
+    contentId: itemId,
+    audience: "public",
+    userId: friend.toString(),
+    text: "nice find",
+  });
+  await post("sh", friend, { text: "psst" });
+  assert.equal((create.mock.calls[1].arguments[0] as any).audience, "shared");
+});
+
+test("POST comment refuses strangers, brains with it switched off and foreign items", async () => {
+  const create = stubPost();
+  assert.equal((await post("sh", stranger, { text: "hi" })).status, 403);
+  assert.equal((await post("off", friend, { text: "hi" })).status, 403);
+  assert.equal((await post("legacy", friend, { text: "hi" })).status, 403);
+  assert.equal((await post("missing", friend, { text: "hi" })).status, 404);
+  stubItem(false);
+  assert.equal((await post("pub", friend, { text: "hi" })).status, 404);
+  assert.equal(create.mock.callCount(), 0);
+});
+
+test("POST comment rejects empty, oversized and non-string text with 400", async () => {
+  const create = stubPost();
+  const cases: [string, unknown][] = [
+    ["no body", {}],
+    ["blank", { text: "   " }],
+    ["too long", { text: "x".repeat(501) }],
+    ["number", { text: 5 }],
+    ["NoSQL operator", { text: { $ne: null } }],
+  ];
+  for (const [name, body] of cases)
+    assert.equal((await post("pub", friend, body)).status, 400, name);
+  assert.equal(
+    (await post("pub", friend, { text: "x".repeat(500) })).status,
+    201,
+    "exactly the limit",
+  );
+  assert.equal(create.mock.callCount(), 1);
+});
+
+// ---------- DELETE comment ----------
+
+function stubDelete(deletedCount = 1) {
+  stubLinks();
+  return mock.method(ContentCommentModel, "deleteOne", (async () => ({ deletedCount })) as never);
+}
+const commentUrl = (hash: string, id: string) => item(hash, `/comments/${id}`);
+const del = (hash: string, who: unknown, id: string) =>
+  as(who, request(app).delete(commentUrl(hash, id)));
+
+test("DELETE comment: authors may delete only their own comment", async () => {
+  const deleteOne = stubDelete();
+  const id = newId().toString();
+  assert.equal((await del("pub", friend, id)).status, 200);
+  const filter = deleteOne.mock.calls[0].arguments[0] as any;
+  assert.equal(filter._id.toString(), id);
+  assert.equal(filter.brainId, brainId, "scoped to this brain");
+  assert.equal(filter.contentId.toString(), itemId.toString(), "scoped to this item");
+  assert.equal(filter.userId, friend.toString(), "scoped to the caller's own comments");
+});
+
+test("DELETE comment: the brain owner can remove anyone's comment", async () => {
+  const deleteOne = stubDelete();
+  assert.equal((await del("pub", owner, newId().toString())).status, 200);
+  assert.ok(!("userId" in (deleteOne.mock.calls[0].arguments[0] as object)));
+});
+
+test("DELETE comment: 404 when nothing matched, 400 for bad ids, login and access required", async () => {
+  const deleteOne = stubDelete(0);
+  assert.equal((await del("pub", friend, newId().toString())).status, 404);
+  assert.equal((await del("pub", friend, "nope")).status, 400);
+  assert.equal(
+    (await as(friend, request(app).delete(`${base("pub")}/content/nope/comments/${newId()}`)))
+      .status,
+    400,
+  );
+  assert.equal((await request(app).delete(commentUrl("pub", newId().toString()))).status, 403);
+  const calls = deleteOne.mock.callCount();
+  assert.equal((await del("sh", stranger, newId().toString())).status, 403);
+  assert.equal(deleteOne.mock.callCount(), calls, "nothing is deleted without access");
+});
+</file>
+
+<file path="frontend/src/components/board/BrainChat.tsx">
+"use client";
+
+import axios from "axios";
+import { ArrowUp, ChevronUp, MessageCircle, Trash2, X } from "lucide-react";
+import Link from "next/link";
+import { useCallback, useEffect, useRef, useState } from "react";
+import { UserAvatar } from "@/components/layout/UserAvatar";
+import { getToken } from "@/lib/auth";
+import { userLabel } from "@/lib/brainSharing";
+import {
+  type ChatMessage,
+  type ChatPage,
+  MAX_CHAT_TEXT,
+  mergeMessages,
+  messageTime,
+  reconcileLatest,
+  startsGroup,
+} from "@/lib/brainChat";
+import { cn } from "@/lib/cn";
+import { API_BASE } from "@/lib/config";
+
+/** How often new messages are fetched while the panel is open and the tab is visible. */
+const POLL_MS = 4000;
+
+const iconBtn =
+  "inline-flex size-9 items-center justify-center rounded-full text-ink-soft hover:bg-tonal hover:text-ink";
+
+const errorText = (e: unknown, fallback: string) =>
+  (axios.isAxiosError(e) ? e.response?.data?.message : undefined) || fallback;
+
+type Room = Pick<ChatPage, "enabled" | "canPost" | "viewerIsOwner">;
+
+/** Chat room of a shared or public brain. Anyone who can open the brain can read; logged-in people can write. */
+export default function BrainChat({ hash, brainName }: { hash: string; brainName: string }) {
+  const [open, setOpen] = useState(false);
+  const [room, setRoom] = useState<Room | null>(null);
+  const [messages, setMessages] = useState<ChatMessage[]>([]);
+  const [hasMore, setHasMore] = useState(false);
+  const [loaded, setLoaded] = useState(false);
+  const [input, setInput] = useState("");
+  const [sending, setSending] = useState(false);
+  const [error, setError] = useState("");
+
+  const scroller = useRef<HTMLDivElement>(null);
+  const end = useRef<HTMLDivElement>(null);
+  /** Follow new messages only while the reader is at the bottom. */
+  const stick = useRef(true);
+  /**
+   * Counts what the reader did to the list (send, delete, load earlier). A poll that started before
+   * such a change is stale and is dropped, so it can't bring back a message that was just deleted
+   * or hide one that was just sent.
+   */
+  const edits = useRef(0);
+  /** The list as last rendered, so a poll can reconcile against it without a state updater side effect. */
+  const shown = useRef<ChatMessage[]>([]);
+
+  const fetchPage = useCallback(
+    async (params: Record<string, string> = {}) => {
+      const { data } = await axios.get<ChatPage>(`${API_BASE}/brain/${hash}/chat`, {
+        params,
+        headers: { Authorization: getToken() || "" },
+      });
+      return data;
+    },
+    [hash],
+  );
+
+  useEffect(() => {
+    shown.current = messages;
+  }, [messages]);
+
+  // Load the latest messages whenever the panel opens.
+  useEffect(() => {
+    if (!open) return;
+    let cancelled = false;
+    fetchPage()
+      .then((page) => {
+        if (cancelled) return;
+        setRoom({
+          enabled: page.enabled,
+          canPost: page.canPost,
+          viewerIsOwner: page.viewerIsOwner,
+        });
+        setMessages(page.messages);
+        setHasMore(page.hasMore);
+        setError("");
+        stick.current = true;
+      })
+      .catch((e) => !cancelled && setError(errorText(e, "Couldn't load the chat.")))
+      .finally(() => !cancelled && setLoaded(true));
+    return () => {
+      cancelled = true;
+    };
+  }, [open, fetchPage]);
+
+  // Poll while open. Each poll reads the latest page and reconciles it with the list, so new messages
+  // appear and ones deleted by someone else disappear. It keeps running while chat is off so a
+  // re-enabled chat comes back without closing the panel.
+  useEffect(() => {
+    if (!open) return;
+    const timer = setInterval(async () => {
+      if (document.visibilityState !== "visible") return;
+      const seen = edits.current;
+      try {
+        const page = await fetchPage();
+        if (edits.current !== seen) return;
+        setRoom({
+          enabled: page.enabled,
+          canPost: page.canPost,
+          viewerIsOwner: page.viewerIsOwner,
+        });
+        const next = reconcileLatest(shown.current, page.messages, page.hasMore);
+        setMessages(next.messages);
+        if (next.replaced) setHasMore(page.hasMore);
+      } catch {
+        /* a missed poll is fine; the next one catches up */
+      }
+    }, POLL_MS);
+    return () => clearInterval(timer);
+  }, [open, fetchPage]);
+
+  useEffect(() => {
+    if (open && stick.current) end.current?.scrollIntoView({ block: "end" });
+  }, [open, messages]);
+
+  const onScroll = () => {
+    const el = scroller.current;
+    if (el) stick.current = el.scrollHeight - el.scrollTop - el.clientHeight < 80;
+  };
+
+  const loadEarlier = async () => {
+    const first = messages[0];
+    const el = scroller.current;
+    if (!first || !el) return;
+    const before = el.scrollHeight;
+    stick.current = false;
+    edits.current++;
+    try {
+      const page = await fetchPage({ before: first._id });
+      setMessages((m) => mergeMessages(page.messages, m));
+      setHasMore(page.hasMore);
+      // Keep what the reader was looking at in place.
+      requestAnimationFrame(() => {
+        el.scrollTop += el.scrollHeight - before;
+      });
+    } catch (e) {
+      setError(errorText(e, "Couldn't load earlier messages."));
+    }
+  };
+
+  const send = async () => {
+    const text = input.trim();
+    if (!text || sending) return;
+    setSending(true);
+    setError("");
+    edits.current++;
+    try {
+      const { data } = await axios.post<ChatMessage>(
+        `${API_BASE}/brain/${hash}/chat`,
+        { text },
+        { headers: { Authorization: getToken() || "" } },
+      );
+      stick.current = true;
+      setMessages((m) => mergeMessages(m, [data]));
+      setInput("");
+    } catch (e) {
+      setError(errorText(e, "Couldn't send your message. Try again."));
+    } finally {
+      setSending(false);
+    }
+  };
+
+  const remove = async (id: string) => {
+    edits.current++;
+    try {
+      await axios.delete(`${API_BASE}/brain/${hash}/chat/${id}`, {
+        headers: { Authorization: getToken() || "" },
+      });
+    } catch (e) {
+      // Already gone (the owner removed it first): the list should match, so fall through.
+      if (!(axios.isAxiosError(e) && e.response?.status === 404)) {
+        setError(errorText(e, "Couldn't delete that message."));
+        return;
+      }
+    }
+    setMessages((m) => m.filter((x) => x._id !== id));
+  };
+
+  if (!open) {
+    return (
+      <button
+        type="button"
+        onClick={() => setOpen(true)}
+        className="fixed bottom-[4.75rem] right-5 z-[25] flex items-center gap-2 rounded-full border border-line bg-surface px-5 py-3.5 text-sm font-medium text-ink shadow-g3 hover:bg-tonal"
+      >
+        <MessageCircle className="size-5" /> Chat
+      </button>
+    );
+  }
+
+  return (
+    <div
+      role="dialog"
+      aria-label="Brain chat"
+      onKeyDown={(e) => e.key === "Escape" && setOpen(false)}
+      className="fixed inset-0 z-40 flex animate-pop flex-col bg-surface sm:inset-auto sm:bottom-5 sm:right-5 sm:h-[min(38rem,calc(100dvh-2.5rem))] sm:w-[25rem] sm:rounded-3xl sm:border sm:border-line sm:shadow-g3 lg:right-[26.5rem]"
+    >
+      <div className="flex items-center gap-1 border-b border-line py-2 pl-4 pr-2">
+        <div className="min-w-0 flex-1">
+          <h2 className="text-base font-medium text-ink">Chat</h2>
+          <p className="truncate text-xs text-ink-soft">{brainName}</p>
+        </div>
+        <button
+          type="button"
+          className={iconBtn}
+          aria-label="Close chat"
+          onClick={() => setOpen(false)}
+        >
+          <X className="size-5" />
+        </button>
+      </div>
+
+      <div
+        ref={scroller}
+        onScroll={onScroll}
+        className="flex-1 space-y-1 overflow-y-auto p-4 text-sm"
+        aria-live="polite"
+      >
+        {!loaded && <p className="animate-pulse text-ink-soft">Loading…</p>}
+
+        {loaded && room && !room.enabled && (
+          <p className="py-10 text-center text-ink-soft">
+            The owner has turned chat off for this brain.
+          </p>
+        )}
+
+        {loaded && room?.enabled && messages.length === 0 && !error && (
+          <p className="py-10 text-center text-ink-soft">
+            No messages yet.{room.canPost ? " Say hello!" : ""}
+          </p>
+        )}
+
+        {hasMore && (
+          <button
+            type="button"
+            onClick={loadEarlier}
+            className="mx-auto mb-2 flex items-center gap-1 rounded-full bg-tonal px-3 py-1 text-xs text-ink-soft hover:text-ink"
+          >
+            <ChevronUp className="size-3.5" /> Earlier messages
+          </button>
+        )}
+
+        {messages.map((m, i) => {
+          const head = startsGroup(messages[i - 1], m);
+          const name = m.user ? userLabel(m.user) : "Deleted user";
+          const canDelete = m.mine || room?.viewerIsOwner;
+          return (
+            <div
+              key={m._id}
+              className={cn(
+                "group flex gap-2",
+                head && i > 0 && "pt-2",
+                m.mine && "flex-row-reverse",
+              )}
+            >
+              {!m.mine && (
+                <div className="w-7 shrink-0">
+                  {head && (
+                    <UserAvatar name={name} src={m.user?.avatarUrl} className="size-7 text-xs" />
+                  )}
+                </div>
+              )}
+              <div
+                className={cn(
+                  "flex min-w-0 max-w-[80%] flex-col",
+                  m.mine ? "items-end" : "items-start",
+                )}
+              >
+                {head && (
+                  <span className="mb-0.5 flex items-center gap-1.5 text-xs text-ink-soft">
+                    {!m.mine && (
+                      <span className="max-w-[10rem] truncate font-medium text-ink">{name}</span>
+                    )}
+                    {m.fromOwner && (
+                      <span className="rounded-full bg-brand-tonal px-1.5 py-px text-[10px] font-medium text-brand-on-tonal">
+                        Owner
+                      </span>
+                    )}
+                    <time dateTime={m.createdAt}>{messageTime(m.createdAt)}</time>
+                  </span>
+                )}
+                <p
+                  className={cn(
+                    "whitespace-pre-wrap rounded-2xl px-3.5 py-2 [overflow-wrap:anywhere]",
+                    m.mine
+                      ? "rounded-br-md bg-brand-tonal text-brand-on-tonal"
+                      : "rounded-bl-md bg-tonal text-ink",
+                  )}
+                >
+                  {m.text}
+                </p>
+              </div>
+              {canDelete && (
+                <button
+                  type="button"
+                  onClick={() => remove(m._id)}
+                  aria-label="Delete message"
+                  title="Delete message"
+                  className="self-center rounded-full p-1.5 text-ink-soft opacity-60 hover:bg-tonal hover:text-danger focus-visible:opacity-100 sm:opacity-0 sm:group-hover:opacity-100"
+                >
+                  <Trash2 className="size-3.5" />
+                </button>
+              )}
+            </div>
+          );
+        })}
+        <div ref={end} />
+      </div>
+
+      {error && (
+        <p role="alert" className="border-t border-line px-4 py-2 text-xs text-danger">
+          {error}
+        </p>
+      )}
+
+      {room?.enabled &&
+        (room.canPost ? (
+          <div className="flex items-center gap-2 border-t border-line p-3 pb-[max(0.75rem,env(safe-area-inset-bottom))]">
+            <input
+              autoFocus
+              value={input}
+              maxLength={MAX_CHAT_TEXT}
+              onChange={(e) => setInput(e.target.value)}
+              onKeyDown={(e) => e.key === "Enter" && !e.nativeEvent.isComposing && send()}
+              placeholder="Write a message…"
+              aria-label="Write a message"
+              className="min-w-0 flex-1 rounded-full bg-tonal px-4 py-2.5 text-base text-ink sm:text-sm"
+            />
+            <button
+              type="button"
+              onClick={send}
+              disabled={sending || !input.trim()}
+              aria-label="Send"
+              className="inline-flex size-10 items-center justify-center rounded-full bg-brand text-brand-on disabled:opacity-40"
+            >
+              <ArrowUp className="size-5" />
+            </button>
+          </div>
+        ) : (
+          <p className="border-t border-line p-4 pb-[max(1rem,env(safe-area-inset-bottom))] text-center text-sm text-ink-soft">
+            <Link href="/login" className="font-medium text-brand underline">
+              Log in
+            </Link>{" "}
+            to join the conversation.
+          </p>
+        ))}
+    </div>
+  );
+}
+</file>
+
+<file path="frontend/src/components/board/ItemComments.tsx">
+"use client";
+
+import axios from "axios";
+import { ArrowUp, ChevronDown, Trash2 } from "lucide-react";
+import Link from "next/link";
+import { useCallback, useEffect, useState } from "react";
+import { UserAvatar } from "@/components/layout/UserAvatar";
+import { Modal } from "@/components/ui/Modal";
+import { getToken } from "@/lib/auth";
+import { userLabel } from "@/lib/brainSharing";
+import {
+  type Comment,
+  type CommentsPage,
+  MAX_COMMENT_TEXT,
+  mergeCommentsNewestFirst,
+} from "@/lib/brainEngagement";
+import { messageTime } from "@/lib/brainChat";
+import { API_BASE } from "@/lib/config";
+
+const errorText = (e: unknown, fallback: string) =>
+  (axios.isAxiosError(e) ? e.response?.data?.message : undefined) || fallback;
+
+type Room = Pick<CommentsPage, "enabled" | "canPost" | "viewerIsOwner">;
+
+interface ItemCommentsProps {
+  hash: string;
+  contentId: string;
+  /** Shown under the dialog title. */
+  itemTitle: string;
+  onClose: () => void;
+  /** +1 when a comment was added, -1 when one was removed. */
+  onCountChange: (delta: number) => void;
+}
+
+/** Comments on one item of a shared or public brain. Anyone who can open the brain reads; logged-in people write. */
+export function ItemComments({
+  hash,
+  contentId,
+  itemTitle,
+  onClose,
+  onCountChange,
+}: ItemCommentsProps) {
+  const [room, setRoom] = useState<Room | null>(null);
+  const [comments, setComments] = useState<Comment[]>([]);
+  const [hasMore, setHasMore] = useState(false);
+  const [loaded, setLoaded] = useState(false);
+  const [input, setInput] = useState("");
+  const [sending, setSending] = useState(false);
+  const [error, setError] = useState("");
+
+  const base = `${API_BASE}/brain/${hash}/content/${contentId}/comments`;
+  const headers = () => ({ Authorization: getToken() || "" });
+
+  const fetchPage = useCallback(
+    async (params: Record<string, string> = {}) => {
+      const { data } = await axios.get<CommentsPage>(base, {
+        params,
+        headers: { Authorization: getToken() || "" },
+      });
+      return data;
+    },
+    [base],
+  );
+
+  useEffect(() => {
+    let cancelled = false;
+    fetchPage()
+      .then((page) => {
+        if (cancelled) return;
+        setRoom({
+          enabled: page.enabled,
+          canPost: page.canPost,
+          viewerIsOwner: page.viewerIsOwner,
+        });
+        setComments(page.comments);
+        setHasMore(page.hasMore);
+      })
+      .catch((e) => !cancelled && setError(errorText(e, "Couldn't load the comments.")))
+      .finally(() => !cancelled && setLoaded(true));
+    return () => {
+      cancelled = true;
+    };
+  }, [fetchPage]);
+
+  const loadMore = async () => {
+    const last = comments[comments.length - 1];
+    if (!last) return;
+    try {
+      const page = await fetchPage({ before: last._id });
+      setComments((c) => mergeCommentsNewestFirst(c, page.comments));
+      setHasMore(page.hasMore);
+    } catch (e) {
+      setError(errorText(e, "Couldn't load more comments."));
+    }
+  };
+
+  const send = async () => {
+    const text = input.trim();
+    if (!text || sending) return;
+    setSending(true);
+    setError("");
+    try {
+      const { data } = await axios.post<Comment>(base, { text }, { headers: headers() });
+      setComments((c) => mergeCommentsNewestFirst(c, [data]));
+      onCountChange(1);
+      setInput("");
+    } catch (e) {
+      setError(errorText(e, "Couldn't post your comment. Try again."));
+    } finally {
+      setSending(false);
+    }
+  };
+
+  const remove = async (id: string) => {
+    try {
+      await axios.delete(`${base}/${id}`, { headers: headers() });
+    } catch (e) {
+      // Already gone (the owner removed it first): the list should match, so fall through.
+      if (!(axios.isAxiosError(e) && e.response?.status === 404)) {
+        setError(errorText(e, "Couldn't delete that comment."));
+        return;
+      }
+    }
+    setComments((c) => c.filter((x) => x._id !== id));
+    onCountChange(-1);
+  };
+
+  return (
+    <Modal open onClose={onClose} title="Comments" widthClass="max-w-lg">
+      <p className="-mt-1 mb-4 truncate text-sm text-ink-soft" title={itemTitle}>
+        {itemTitle}
+      </p>
+
+      {room?.enabled &&
+        (room.canPost ? (
+          <div className="mb-4 flex items-center gap-2">
+            <input
+              autoFocus
+              value={input}
+              maxLength={MAX_COMMENT_TEXT}
+              onChange={(e) => setInput(e.target.value)}
+              onKeyDown={(e) => e.key === "Enter" && !e.nativeEvent.isComposing && send()}
+              placeholder="Add a comment…"
+              aria-label="Add a comment"
+              className="min-w-0 flex-1 rounded-full bg-tonal px-4 py-2.5 text-base text-ink sm:text-sm"
+            />
+            <button
+              type="button"
+              onClick={send}
+              disabled={sending || !input.trim()}
+              aria-label="Post comment"
+              className="inline-flex size-10 shrink-0 items-center justify-center rounded-full bg-brand text-brand-on disabled:opacity-40"
+            >
+              <ArrowUp className="size-5" />
+            </button>
+          </div>
+        ) : (
+          <p className="mb-4 text-sm text-ink-soft">
+            <Link href="/login" className="font-medium text-brand underline">
+              Log in
+            </Link>{" "}
+            to leave a comment.
+          </p>
+        ))}
+
+      {error && (
+        <p role="alert" className="mb-3 text-xs text-danger">
+          {error}
+        </p>
+      )}
+
+      <div className="space-y-4 text-sm" aria-live="polite">
+        {!loaded && <p className="animate-pulse text-ink-soft">Loading…</p>}
+
+        {loaded && room && !room.enabled && (
+          <p className="py-8 text-center text-ink-soft">
+            The owner has turned comments off for this brain.
+          </p>
+        )}
+
+        {loaded && room?.enabled && comments.length === 0 && !error && (
+          <p className="py-8 text-center text-ink-soft">
+            No comments yet.{room.canPost ? " Be the first!" : ""}
+          </p>
+        )}
+
+        {comments.map((c) => {
+          const name = c.user ? userLabel(c.user) : "Deleted user";
+          const canDelete = c.mine || room?.viewerIsOwner;
+          return (
+            <div key={c._id} className="group flex gap-3">
+              <UserAvatar name={name} src={c.user?.avatarUrl} className="size-8 text-xs" />
+              <div className="min-w-0 flex-1">
+                <p className="flex flex-wrap items-center gap-1.5 text-xs text-ink-soft">
+                  <span className="max-w-[12rem] truncate font-medium text-ink">{name}</span>
+                  {c.fromOwner && (
+                    <span className="rounded-full bg-brand-tonal px-1.5 py-px text-[10px] font-medium text-brand-on-tonal">
+                      Owner
+                    </span>
+                  )}
+                  <time dateTime={c.createdAt}>{messageTime(c.createdAt)}</time>
+                </p>
+                <p className="mt-0.5 whitespace-pre-wrap text-ink [overflow-wrap:anywhere]">
+                  {c.text}
+                </p>
+              </div>
+              {canDelete && (
+                <button
+                  type="button"
+                  onClick={() => remove(c._id)}
+                  aria-label="Delete comment"
+                  title="Delete comment"
+                  className="self-start rounded-full p-1.5 text-ink-soft opacity-60 hover:bg-tonal hover:text-danger focus-visible:opacity-100 sm:opacity-0 sm:group-hover:opacity-100"
+                >
+                  <Trash2 className="size-3.5" />
+                </button>
+              )}
+            </div>
+          );
+        })}
+
+        {hasMore && (
+          <button
+            type="button"
+            onClick={loadMore}
+            className="mx-auto flex items-center gap-1 rounded-full bg-tonal px-3 py-1 text-xs text-ink-soft hover:text-ink"
+          >
+            <ChevronDown className="size-3.5" /> Older comments
+          </button>
+        )}
+      </div>
+    </Modal>
+  );
+}
+</file>
+
+<file path="frontend/src/components/ui/__tests__/Card.test.tsx">
+import { fireEvent, render, screen } from "@testing-library/react";
+import { describe, expect, it, vi } from "vitest";
+import type { CardEngagement } from "@/hooks/useBrainEngagement";
+import type { ContentItem } from "@/lib/contentTypes";
+import { Card } from "../Card";
+
+const note = {
+  _id: "1",
+  title: "My note",
+  type: "Notes",
+  description: "hello",
+  createdAt: "2026-12-01T10:00:00.000Z",
+} as unknown as ContentItem;
+
+const engagement = (over: Partial<CardEngagement> = {}): CardEngagement => ({
+  likes: 0,
+  liked: false,
+  comments: 0,
+  canLike: true,
+  onLike: vi.fn(),
+  onComments: vi.fn(),
+  ...over,
+});
+
+describe("Card likes and comments", () => {
+  it("shows no like or comment buttons without engagement (private board, switched off)", () => {
+    render(<Card item={note} />);
+    expect(screen.queryByRole("button", { name: /like/i })).toBeNull();
+    expect(screen.queryByRole("button", { name: /comments/i })).toBeNull();
+  });
+
+  it("shows counts and calls the handlers", () => {
+    const e = engagement({ likes: 1200, comments: 3 });
+    render(<Card item={note} engagement={e} />);
+    fireEvent.click(screen.getByRole("button", { name: "Like" }));
+    fireEvent.click(screen.getByRole("button", { name: "Comments (3)" }));
+    expect(e.onLike).toHaveBeenCalledOnce();
+    expect(e.onComments).toHaveBeenCalledOnce();
+    expect(screen.getByText("1.2k")).toBeTruthy();
+    expect(screen.getByText("3")).toBeTruthy();
+  });
+
+  it("marks a liked item as pressed", () => {
+    render(<Card item={note} engagement={engagement({ liked: true, likes: 1 })} />);
+    expect(screen.getByRole("button", { name: "Unlike" }).getAttribute("aria-pressed")).toBe(
+      "true",
+    );
+  });
+
+  it("disables liking for visitors who aren't logged in, but still lets them read comments", () => {
+    const e = engagement({ canLike: false });
+    render(<Card item={note} engagement={e} />);
+    const like = screen.getByRole("button", { name: "Like" }) as HTMLButtonElement;
+    expect(like.disabled).toBe(true);
+    expect(like.title).toBe("Log in to like");
+    fireEvent.click(screen.getByRole("button", { name: "Comments" }));
+    expect(e.onComments).toHaveBeenCalledOnce();
+  });
+});
+</file>
+
+<file path="frontend/src/hooks/useBrainEngagement.ts">
+"use client";
+
+import axios from "axios";
+import { useCallback, useEffect, useRef, useState } from "react";
+import { getToken } from "@/lib/auth";
+import {
+  type EngagementSummary,
+  type ItemEngagement,
+  type LikeResult,
+  engagementOf,
+  withCommentDelta,
+  withLike,
+} from "@/lib/brainEngagement";
+import { API_BASE } from "@/lib/config";
+
+/** How often counts are refreshed while the tab is visible. */
+const REFRESH_MS = 30_000;
+
+/** What a Card needs to show and use likes and comments. */
+export interface CardEngagement extends ItemEngagement {
+  /** Logged-in people can like; everyone else is asked to log in. */
+  canLike: boolean;
+  onLike: () => void;
+  onComments: () => void;
+}
+
+export interface CommentTarget {
+  id: string;
+  title: string;
+}
+
+/**
+ * Likes and comments of the items of one brain.
+ * `active` is whether the brain is shared/public with interaction switched on; when it isn't,
+ * nothing is fetched and `forItem` returns undefined (no like/comment buttons).
+ */
+export function useBrainEngagement(hash: string | undefined, active: boolean) {
+  const [summary, setSummary] = useState<EngagementSummary | null>(null);
+  const [commenting, setCommenting] = useState<CommentTarget | null>(null);
+  const liking = useRef(new Set<string>());
+
+  const headers = () => ({ Authorization: getToken() || "" });
+
+  const refresh = useCallback(async () => {
+    if (!hash) return;
+    try {
+      const { data } = await axios.get<EngagementSummary>(`${API_BASE}/brain/${hash}/engagement`, {
+        headers: { Authorization: getToken() || "" },
+      });
+      setSummary(data);
+    } catch {
+      /* counts are a nicety: keep what is on screen and try again later */
+    }
+  }, [hash]);
+
+  const on = !!hash && active;
+
+  useEffect(() => {
+    if (!hash || !active) return;
+    refresh();
+    const timer = setInterval(() => {
+      if (document.visibilityState === "visible") refresh();
+    }, REFRESH_MS);
+    return () => clearInterval(timer);
+  }, [hash, active, refresh]);
+
+  const patch = useCallback((id: string, fn: (e: ItemEngagement) => ItemEngagement) => {
+    setSummary((s) =>
+      s ? { ...s, items: { ...s.items, [id]: fn(engagementOf(s.items, id)) } } : s,
+    );
+  }, []);
+
+  const toggleLike = async (id: string) => {
+    if (!on || !summary?.canInteract || liking.current.has(id)) return;
+    const want = !engagementOf(summary.items, id).liked;
+    liking.current.add(id);
+    patch(id, (e) => withLike(e, want)); // optimistic
+    try {
+      const { data } = await axios.request<LikeResult>({
+        method: want ? "put" : "delete",
+        url: `${API_BASE}/brain/${hash}/content/${id}/like`,
+        headers: headers(),
+      });
+      patch(id, (e) => ({ ...e, liked: data.liked, likes: data.likes }));
+    } catch {
+      patch(id, (e) => withLike(e, !want));
+      refresh(); // e.g. the owner switched likes off meanwhile
+    } finally {
+      liking.current.delete(id);
+    }
+  };
+
+  return {
+    enabled: on && !!summary?.enabled,
+    /** Props for a Card, or undefined when the brain has no likes/comments. */
+    forItem: (item: { _id: string; title: string }): CardEngagement | undefined => {
+      if (!on || !summary?.enabled) return undefined;
+      const id = String(item._id);
+      return {
+        ...engagementOf(summary.items, id),
+        canLike: summary.canInteract,
+        onLike: () => toggleLike(id),
+        onComments: () => setCommenting({ id, title: item.title }),
+      };
+    },
+    /** The item whose comments are open, if any. */
+    commenting: on ? commenting : null,
+    closeComments: () => setCommenting(null),
+    /** Keeps the count on the card in step with what happens in the comments dialog. */
+    commentsChanged: (id: string, delta: number) => patch(id, (e) => withCommentDelta(e, delta)),
+  };
+}
+</file>
+
+<file path="frontend/src/lib/__tests__/brainChat.test.ts">
+import { describe, expect, it } from "vitest";
+import {
+  type ChatMessage,
+  mergeMessages,
+  messageTime,
+  reconcileLatest,
+  startsGroup,
+} from "../brainChat";
+
+const msg = (id: string, over: Partial<ChatMessage> = {}): ChatMessage => ({
+  _id: id,
+  text: `text ${id}`,
+  createdAt: "2026-12-01T10:00:00.000Z",
+  user: { _id: "u1", username: "sam", displayName: null, avatarUrl: null },
+  fromOwner: false,
+  mine: false,
+  ...over,
+});
+
+describe("mergeMessages", () => {
+  it("keeps chronological (id) order whatever order the lists arrive in", () => {
+    const merged = mergeMessages([msg("0003"), msg("0004")], [msg("0001"), msg("0002")]);
+    expect(merged.map((m) => m._id)).toEqual(["0001", "0002", "0003", "0004"]);
+  });
+
+  it("drops duplicates, e.g. a sent message that also shows up in the next poll", () => {
+    const merged = mergeMessages([msg("0001"), msg("0002")], [msg("0002"), msg("0003")]);
+    expect(merged.map((m) => m._id)).toEqual(["0001", "0002", "0003"]);
+  });
+
+  it("handles empty lists", () => {
+    expect(mergeMessages([], [])).toEqual([]);
+  });
+});
+
+describe("startsGroup", () => {
+  it("starts a group for the first message and for a different author", () => {
+    expect(startsGroup(undefined, msg("1"))).toBe(true);
+    const other = msg("2", {
+      user: { _id: "u2", username: "kim", displayName: null, avatarUrl: null },
+    });
+    expect(startsGroup(msg("1"), other)).toBe(true);
+  });
+
+  it("keeps quick messages from the same author together, and splits after a pause", () => {
+    const a = msg("1", { createdAt: "2026-12-01T10:00:00.000Z" });
+    expect(startsGroup(a, msg("2", { createdAt: "2026-12-01T10:02:00.000Z" }))).toBe(false);
+    expect(startsGroup(a, msg("3", { createdAt: "2026-12-01T10:06:00.000Z" }))).toBe(true);
+  });
+
+  it("treats messages from deleted accounts as one author", () => {
+    expect(startsGroup(msg("1", { user: null }), msg("2", { user: null }))).toBe(false);
+  });
+});
+
+describe("messageTime", () => {
+  it("shows just the time for today and the date for earlier days", () => {
+    const now = new Date(2026, 11, 16, 12, 0);
+    const today = new Date(2026, 11, 16, 15, 42).toISOString();
+    const earlier = new Date(2026, 11, 1, 15, 42).toISOString();
+    expect(messageTime(today, now)).not.toMatch(/Dec/);
+    expect(messageTime(earlier, now)).toMatch(/Dec/);
+  });
+
+  it("returns an empty string for an invalid date instead of 'Invalid Date'", () => {
+    expect(messageTime("nope")).toBe("");
+  });
+});
+
+describe("reconcileLatest", () => {
+  const ids = (list: ChatMessage[]) => list.map((m) => m._id);
+  const make = (...n: string[]) => n.map((id) => msg(id));
+
+  it("drops messages that someone else deleted when the page holds the whole room", () => {
+    const out = reconcileLatest(make("0001", "0002", "0003"), make("0001", "0003"), false);
+    expect(ids(out.messages)).toEqual(["0001", "0003"]);
+    expect(out.replaced).toBe(true);
+  });
+
+  it("adds messages that arrived since the last poll", () => {
+    const out = reconcileLatest(make("0001", "0002"), make("0001", "0002", "0003"), false);
+    expect(ids(out.messages)).toEqual(["0001", "0002", "0003"]);
+  });
+
+  it("empties the list when every message is gone (or chat was switched off)", () => {
+    expect(reconcileLatest(make("0001", "0002"), [], false).messages).toEqual([]);
+  });
+
+  it("only judges the messages inside the page and keeps older ones the reader loaded", () => {
+    const local = make("0001", "0002", "0003", "0004", "0005");
+    // The page is the newest two (0005, 0006) and there is more behind it. Everything before the page
+    // is outside what this poll can judge, so it stays.
+    const out = reconcileLatest(local, make("0005", "0006"), true);
+    expect(ids(out.messages)).toEqual(["0001", "0002", "0003", "0004", "0005", "0006"]);
+    expect(out.replaced).toBe(false);
+  });
+
+  it("removes a deleted message that sits inside the page", () => {
+    const local = make("0001", "0002", "0003", "0004");
+    const out = reconcileLatest(local, make("0002", "0004"), true);
+    expect(ids(out.messages)).toEqual(["0001", "0002", "0004"]);
+  });
+
+  it("replaces the list when the reader fell more than a page behind", () => {
+    const out = reconcileLatest(make("0001", "0002"), make("0010", "0011"), true);
+    expect(ids(out.messages)).toEqual(["0010", "0011"]);
+    expect(out.replaced).toBe(true);
+  });
+
+  it("starts from the page when nothing is loaded yet", () => {
+    expect(ids(reconcileLatest([], make("0005", "0006"), true).messages)).toEqual(["0005", "0006"]);
+  });
+
+  it("keeps the freshest data for messages that are still there", () => {
+    const fresh = msg("0002", { mine: true });
+    const out = reconcileLatest(make("0001", "0002"), [fresh], false);
+    expect(out.messages[0]).toBe(fresh);
+  });
+});
+</file>
+
+<file path="frontend/src/lib/__tests__/brainEngagement.test.ts">
+import { describe, expect, it } from "vitest";
+import type { Comment } from "../brainEngagement";
+import {
+  engagementOf,
+  formatCount,
+  mergeCommentsNewestFirst,
+  NO_ENGAGEMENT,
+  withCommentDelta,
+  withLike,
+} from "../brainEngagement";
+
+const comment = (id: string): Comment => ({
+  _id: id,
+  text: `text ${id}`,
+  createdAt: "2026-12-01T10:00:00.000Z",
+  user: { _id: "u1", username: "sam", displayName: null, avatarUrl: null },
+  fromOwner: false,
+  mine: false,
+});
+
+describe("engagementOf", () => {
+  it("falls back to zeros for items nobody touched", () => {
+    expect(engagementOf({}, "a")).toBe(NO_ENGAGEMENT);
+    expect(engagementOf({ a: { likes: 2, liked: true, comments: 1 } }, "a").likes).toBe(2);
+  });
+});
+
+describe("withLike", () => {
+  it("adds one when liking and removes one when un-liking", () => {
+    const start = { likes: 3, liked: false, comments: 2 };
+    expect(withLike(start, true)).toEqual({ likes: 4, liked: true, comments: 2 });
+    expect(withLike({ likes: 4, liked: true, comments: 2 }, false)).toEqual({
+      likes: 3,
+      liked: false,
+      comments: 2,
+    });
+  });
+
+  it("is a no-op when the state already matches, so repeats never double count", () => {
+    const liked = { likes: 4, liked: true, comments: 0 };
+    expect(withLike(liked, true)).toBe(liked);
+  });
+
+  it("never goes below zero", () => {
+    expect(withLike({ likes: 0, liked: true, comments: 0 }, false).likes).toBe(0);
+  });
+});
+
+describe("withCommentDelta", () => {
+  it("adds and removes, never below zero", () => {
+    const e = { likes: 1, liked: false, comments: 1 };
+    expect(withCommentDelta(e, 1).comments).toBe(2);
+    expect(withCommentDelta(e, -1).comments).toBe(0);
+    expect(withCommentDelta(e, -5).comments).toBe(0);
+  });
+});
+
+describe("formatCount", () => {
+  it("keeps small numbers and shortens big ones", () => {
+    expect(formatCount(0)).toBe("0");
+    expect(formatCount(999)).toBe("999");
+    expect(formatCount(1000)).toBe("1k");
+    expect(formatCount(1234)).toBe("1.2k");
+    expect(formatCount(15_400)).toBe("15k");
+    expect(formatCount(2_300_000)).toBe("2.3M");
+  });
+});
+
+describe("mergeCommentsNewestFirst", () => {
+  it("orders by id, newest first, whatever order the lists arrive in", () => {
+    const merged = mergeCommentsNewestFirst([comment("0001"), comment("0002")], [comment("0003")]);
+    expect(merged.map((c) => c._id)).toEqual(["0003", "0002", "0001"]);
+  });
+
+  it("drops duplicates, e.g. a posted comment that also shows up in a reloaded page", () => {
+    const merged = mergeCommentsNewestFirst(
+      [comment("0003"), comment("0002")],
+      [comment("0002"), comment("0001")],
+    );
+    expect(merged.map((c) => c._id)).toEqual(["0003", "0002", "0001"]);
+  });
+
+  it("handles empty lists", () => {
+    expect(mergeCommentsNewestFirst([], [])).toEqual([]);
+  });
+});
+</file>
+
+<file path="frontend/src/lib/brainChat.ts">
+/** One message of GET /brain/:hash/chat (and the body of POST). */
+export interface ChatMessage {
+  _id: string;
+  text: string;
+  /** ISO date string. */
+  createdAt: string;
+  /** Null when the author's account no longer exists. */
+  user: {
+    _id: string;
+    username: string;
+    displayName: string | null;
+    avatarUrl: string | null;
+  } | null;
+  /** Written by the owner of the brain. */
+  fromOwner: boolean;
+  /** Written by the person looking at it. */
+  mine: boolean;
+}
+
+/** Response of GET /brain/:hash/chat. */
+export interface ChatPage {
+  enabled: boolean;
+  /** False for visitors who aren't logged in: they can read but not write. */
+  canPost: boolean;
+  viewerIsOwner: boolean;
+  /** Oldest first. */
+  messages: ChatMessage[];
+  /** There are older messages than the ones returned. */
+  hasMore: boolean;
+}
+
+export const MAX_CHAT_TEXT = 1000;
+
+/**
+ * Combines message lists without duplicates, oldest first.
+ * A sent message can arrive twice (the POST reply and the next poll), and ids are time-ordered
+ * ObjectIds, so sorting by id keeps chronological order.
+ */
+export function mergeMessages(...lists: ChatMessage[][]): ChatMessage[] {
+  const byId = new Map<string, ChatMessage>();
+  for (const list of lists) for (const m of list) byId.set(m._id, m);
+  return [...byId.values()].sort((a, b) => (a._id < b._id ? -1 : a._id > b._id ? 1 : 0));
+}
+
+/** "3:42 PM" for today, "Dec 1, 3:42 PM" for earlier days. */
+export function messageTime(iso: string, now: Date = new Date()): string {
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return "";
+  const time = d.toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
+  if (d.toDateString() === now.toDateString()) return time;
+  return `${d.toLocaleDateString([], { month: "short", day: "numeric" })}, ${time}`;
+}
+
+/** Whether to repeat the avatar + name above a message (new speaker, or a long pause). */
+export function startsGroup(prev: ChatMessage | undefined, m: ChatMessage, gapMs = 5 * 60_000) {
+  if (!prev) return true;
+  if (prev.user?._id !== m.user?._id) return true;
+  return Date.parse(m.createdAt) - Date.parse(prev.createdAt) > gapMs;
+}
+
+/**
+ * Applies the latest page of the room to what is on screen, so messages deleted by someone else
+ * disappear (merging alone only ever adds). `latest` is what GET /chat returns without a cursor.
+ *
+ * - The page holds the whole room (`hasMore` false): it is the truth.
+ * - Otherwise everything from the page's first message onward is the truth, and older messages the
+ *   reader already loaded are kept.
+ * - If the reader fell further behind than one page, there is a gap we can't fill from here, so the
+ *   page replaces the list (older messages stay reachable through "Earlier messages").
+ *
+ * `replaced` tells the caller that `hasMore` from this page describes the new list.
+ */
+export function reconcileLatest(
+  local: ChatMessage[],
+  latest: ChatMessage[],
+  hasMore: boolean,
+): { messages: ChatMessage[]; replaced: boolean } {
+  const first = latest[0];
+  if (!hasMore || !first) return { messages: latest, replaced: true };
+
+  const lastLocal = local[local.length - 1];
+  if (!lastLocal || lastLocal._id < first._id) return { messages: latest, replaced: true };
+
+  const older = local.filter((m) => m._id < first._id);
+  return { messages: [...older, ...latest], replaced: false };
+}
+</file>
+
+<file path="frontend/src/lib/brainEngagement.ts">
+import type { ChatMessage } from "./brainChat";
+
+export const MAX_COMMENT_TEXT = 500;
+
+/** A comment looks like a chat message: text, author, and whether it is yours / the owner's. */
+export type Comment = ChatMessage;
+
+/** Likes and comments of one item. */
+export interface ItemEngagement {
+  likes: number;
+  /** The person looking at it has liked it. */
+  liked: boolean;
+  comments: number;
+}
+
+/** Response of GET /brain/:hash/engagement. Items nobody touched are missing. */
+export interface EngagementSummary {
+  enabled: boolean;
+  /** False for visitors who aren't logged in: they can read but not like or comment. */
+  canInteract: boolean;
+  viewerIsOwner: boolean;
+  items: Record<string, ItemEngagement>;
+}
+
+/** Response of GET /brain/:hash/content/:id/comments. Newest first. */
+export interface CommentsPage {
+  enabled: boolean;
+  canPost: boolean;
+  viewerIsOwner: boolean;
+  comments: Comment[];
+  /** There are older comments than the ones returned. */
+  hasMore: boolean;
+}
+
+/** Response of PUT / DELETE .../like. */
+export interface LikeResult {
+  liked: boolean;
+  likes: number;
+}
+
+export const NO_ENGAGEMENT: ItemEngagement = { likes: 0, liked: false, comments: 0 };
+
+export const engagementOf = (items: Record<string, ItemEngagement>, id: string): ItemEngagement =>
+  items[id] ?? NO_ENGAGEMENT;
+
+/** The item as it looks once the viewer has (un)liked it; used before the server has answered. */
+export function withLike(e: ItemEngagement, liked: boolean): ItemEngagement {
+  if (e.liked === liked) return e;
+  return { ...e, liked, likes: Math.max(0, e.likes + (liked ? 1 : -1)) };
+}
+
+/** The item after a comment was added (+1) or removed (-1). */
+export const withCommentDelta = (e: ItemEngagement, delta: number): ItemEngagement => ({
+  ...e,
+  comments: Math.max(0, e.comments + delta),
+});
+
+/** 999 -> "999", 1200 -> "1.2k", 15000 -> "15k", 2_300_000 -> "2.3M". */
+export function formatCount(n: number): string {
+  if (n < 1000) return String(n);
+  const compact = (value: number, unit: string) =>
+    `${(value >= 10 ? Math.round(value) : Math.round(value * 10) / 10).toString()}${unit}`;
+  return n < 1_000_000 ? compact(n / 1000, "k") : compact(n / 1_000_000, "M");
+}
+
+/** Combines comment lists without duplicates, newest first (ids are time-ordered ObjectIds). */
+export function mergeCommentsNewestFirst(...lists: Comment[][]): Comment[] {
+  const byId = new Map<string, Comment>();
+  for (const list of lists) for (const c of list) byId.set(c._id, c);
+  return [...byId.values()].sort((a, b) => (a._id < b._id ? 1 : a._id > b._id ? -1 : 0));
+}
+</file>
 
 <file path=".github/ISSUE_TEMPLATE/bug_report.md">
 ---
@@ -1463,6 +3845,7 @@ export async function linkProviderToUser(
 import { Request } from "express";
 import { getUserIdFromToken } from "../middleware/auth";
 import { LinkModel } from "../models";
+import type { ChatAudience } from "../models/chatMessage.model";
 import { AppError } from "../utils/AppError";
 
 /**
@@ -1489,6 +3872,13 @@ export async function findViewableLink(req: Request, rawHash: unknown) {
 
   return { link, ownerId };
 }
+
+/**
+ * Who could read the brain's chat, likes and comments when something is written.
+ * Old links without a visibility are public.
+ */
+export const audienceOf = (link: { visibility?: unknown }): ChatAudience =>
+  link.visibility === "shared" ? "shared" : "public";
 </file>
 
 <file path="backend/src/services/email.service.ts">
@@ -2340,7 +4730,14 @@ import assert from "node:assert/strict";
 import { afterEach, mock, test } from "node:test";
 import request from "supertest";
 import { app } from "../../src/app";
-import { ContentModel, LinkModel, UserModel } from "../../src/models";
+import {
+  ChatMessageModel,
+  ContentCommentModel,
+  ContentLikeModel,
+  ContentModel,
+  LinkModel,
+  UserModel,
+} from "../../src/models";
 import { newId, query, tokenFor } from "../helpers/http";
 
 afterEach(() => mock.restoreAll());
@@ -2429,11 +4826,73 @@ test("POST /brain/share (public) ignores any sharedWith list", async () => {
   assert.deepEqual((updateOne.mock.calls[0].arguments[1] as any).$set.sharedWith, []);
 });
 
-test("DELETE /brain/unshare removes only the caller's link", async () => {
+/** Stubs the three collections that hold what people did in a brain, and records what gets removed. */
+function stubActivityPurge() {
+  const stub = (model: { deleteMany: unknown }) =>
+    mock.method(model as typeof ChatMessageModel, "deleteMany", (async () => ({})) as never);
+  return {
+    chat: stub(ChatMessageModel),
+    comments: stub(ContentCommentModel),
+    likes: stub(ContentLikeModel),
+  };
+}
+
+test("DELETE /brain/unshare removes only the caller's link and everything said in it", async () => {
+  const brainId = newId();
+  const find = mock.method(LinkModel, "findOne", (() => query({ _id: brainId })) as never);
   const del = mock.method(LinkModel, "deleteOne", (async () => ({})) as never);
+  const purged = stubActivityPurge();
+
   const res = await as(owner, request(app).delete("/api/v1/brain/unshare"));
   assert.equal(res.status, 200);
+  assert.deepEqual(find.mock.calls[0].arguments[0], { userId: owner.toString() });
   assert.deepEqual(del.mock.calls[0].arguments[0], { userId: owner.toString() });
+  for (const stub of Object.values(purged))
+    assert.deepEqual(stub.mock.calls[0].arguments[0], { brainId }, "whole room, any audience");
+});
+
+test("DELETE /brain/unshare with no link leaves nothing to purge", async () => {
+  mock.method(LinkModel, "findOne", (() => query(null)) as never);
+  mock.method(LinkModel, "deleteOne", (async () => ({})) as never);
+  const purged = stubActivityPurge();
+  assert.equal((await as(owner, request(app).delete("/api/v1/brain/unshare"))).status, 200);
+  assert.equal(purged.chat.mock.callCount(), 0);
+});
+
+test("POST /brain/share: going back to 'shared' starts a clean slate for the shared audience only", async () => {
+  const brainId = newId();
+  const withExisting = (existing: object | null) => {
+    mock.restoreAll();
+    mock.method(LinkModel, "updateOne", (async () => ({})) as never);
+    mock.method(UserModel, "countDocuments", (async ({ _id }: any) => _id.$in.length) as never);
+    mock.method(LinkModel, "findOne", (() => query(existing)) as never);
+    return stubActivityPurge();
+  };
+  const toShared = { brainName: "B", visibility: "shared", sharedWith: [friend.toString()] };
+
+  // public -> shared: what an earlier group said privately must not reach the new group.
+  let purged = withExisting({ _id: brainId, visibility: "public" });
+  assert.equal((await share(toShared)).status, 200);
+  for (const stub of Object.values(purged))
+    assert.deepEqual(stub.mock.calls[0].arguments[0], { brainId, audience: "shared" });
+
+  // links from before visibility existed count as public
+  purged = withExisting({ _id: brainId });
+  await share(toShared);
+  assert.equal(purged.chat.mock.callCount(), 1);
+
+  // shared -> shared (e.g. adding a person) keeps the conversation
+  purged = withExisting({ _id: brainId, visibility: "shared" });
+  await share(toShared);
+  assert.equal(purged.chat.mock.callCount(), 0);
+
+  // shared -> public and a brand-new link purge nothing
+  purged = withExisting({ _id: brainId, visibility: "shared" });
+  await share({ brainName: "B", visibility: "public" });
+  assert.equal(purged.chat.mock.callCount(), 0);
+  purged = withExisting(null);
+  await share(toShared);
+  assert.equal(purged.chat.mock.callCount(), 0);
 });
 
 // ---------- GET /brain/public ----------
@@ -2529,7 +4988,12 @@ import assert from "node:assert/strict";
 import { afterEach, mock, test } from "node:test";
 import request from "supertest";
 import { app } from "../../src/app";
-import { ContentChunkModel, ContentModel } from "../../src/models";
+import {
+  ContentChunkModel,
+  ContentCommentModel,
+  ContentLikeModel,
+  ContentModel,
+} from "../../src/models";
 import { newId, query, tokenFor } from "../helpers/http";
 
 afterEach(() => mock.restoreAll());
@@ -2643,12 +5107,24 @@ test("DELETE /deleteContent: bad id is 400, deletion is scoped to the caller", a
   assert.equal(chunks.mock.callCount(), 0, "another user's item must not lose its search chunks");
 });
 
-test("DELETE /deleteContent also removes the item's search chunks when it was deleted", async () => {
+test("DELETE /deleteContent also removes the item's search chunks, comments and likes when it was deleted", async () => {
   const id = newId().toString();
   mock.method(ContentModel, "deleteOne", (async () => ({ deletedCount: 1 })) as never);
   const chunks = mock.method(ContentChunkModel, "deleteMany", (async () => ({})) as never);
+  const comments = mock.method(ContentCommentModel, "deleteMany", (async () => ({})) as never);
+  const likes = mock.method(ContentLikeModel, "deleteMany", (async () => ({})) as never);
   await as(request(app).delete(`/api/v1/deleteContent?id=${id}`));
   assert.equal(chunks.mock.callCount(), 1);
+  assert.deepEqual(comments.mock.calls[0].arguments[0], { contentId: id });
+  assert.deepEqual(likes.mock.calls[0].arguments[0], { contentId: id });
+});
+
+test("DELETE /deleteContent leaves another user's comments and likes alone when nothing was deleted", async () => {
+  mock.method(ContentModel, "deleteOne", (async () => ({ deletedCount: 0 })) as never);
+  const comments = mock.method(ContentCommentModel, "deleteMany", (async () => ({})) as never);
+  const likes = mock.method(ContentLikeModel, "deleteMany", (async () => ({})) as never);
+  await as(request(app).delete(`/api/v1/deleteContent?id=${newId()}`));
+  assert.equal(comments.mock.callCount() + likes.mock.callCount(), 0);
 });
 </file>
 
@@ -3669,6 +6145,9 @@ types/               Express type augmentation (req.userId)
 | `users`              | `username` (unique), `email` (unique), `password` (bcrypt)    |                                                                |
 | `contents`           | `title`, `link`, `type`, `description`, `userId`, `embedding` | `embedding` (384 floats) is generated in a `pre("save")` hook  |
 | `links`              | `hash` (unique), `userId` (unique), `brainName`               | Existence of a link = the user's brain is public. One per user |
+| `chatmessages`       | `brainId` (the link), `audience`, `userId`, `text`            | Brain chat. `links.chatEnabled` switches it on per brain       |
+| `contentcomments`    | `brainId`, `contentId`, `audience`, `userId`, `text`          | Comments on items of a brain. Same switch and audience rules   |
+| `contentlikes`       | `brainId`, `contentId`, `audience`, `userId`                  | One like per person per item (unique index)                    |
 | `emailverifications` | `email`, `otp`, `purpose`, `expiresAt`                        | TTL index deletes expired codes automatically                  |
 
 ### Authentication & verification flows
@@ -5440,6 +7919,22 @@ export const previewLimiter = rateLimit({
   limit: 240,
   message: { message: "Too many preview requests, try again shortly" },
 });
+
+/** Posting in a brain chat. Runs after `auth`, so it counts per account instead of per IP. */
+export const chatLimiter = rateLimit({
+  ...base,
+  limit: 20,
+  keyGenerator: (req) => req.userId ?? "anonymous",
+  message: { message: "You're sending messages too fast, try again shortly" },
+});
+
+/** Liking / un-liking an item. Cheap, but it still writes, so it is bounded per account. */
+export const likeLimiter = rateLimit({
+  ...base,
+  limit: 60,
+  keyGenerator: (req) => req.userId ?? "anonymous",
+  message: { message: "You're liking too fast, try again shortly" },
+});
 </file>
 
 <file path="backend/src/models/link.model.ts">
@@ -5452,6 +7947,8 @@ export type BrainVisibility = (typeof BRAIN_VISIBILITIES)[number];
  * A share link ("brain") for a user. One per user. No link at all means the brain is private.
  * - public: anyone with the link can view it, and it is listed in the Public Vault.
  * - shared: only the users in `sharedWith` (and the owner) can view it. It is never listed publicly.
+ *
+ * Chat is opt-in per brain (`chatEnabled`). Links saved before chat existed read back as false.
  */
 const linkSchema = new Schema({
   hash: { type: String, unique: true },
@@ -5460,6 +7957,8 @@ const linkSchema = new Schema({
   /** Links created before "shared" existed have no stored value, so they read back as public. */
   visibility: { type: String, enum: BRAIN_VISIBILITIES, default: "public" },
   sharedWith: { type: [{ type: mongoose.Types.ObjectId, ref: "User" }], default: [] },
+  /** When true, logged-in viewers can chat in this brain. The owner can always switch it off. */
+  chatEnabled: { type: Boolean, default: false },
 });
 
 // "Which brains are shared with me?"
@@ -5509,7 +8008,10 @@ authRouter.post("/login", authLimiter, h(ctrl.login));
 <file path="backend/src/routes/brain.routes.ts">
 import { Router } from "express";
 import * as ctrl from "../controllers/brain.controller";
+import * as chat from "../controllers/brainChat.controller";
+import * as engage from "../controllers/brainEngagement.controller";
 import { auth } from "../middleware/auth";
+import { chatLimiter, likeLimiter } from "../middleware/rateLimit";
 import { asyncHandler as h } from "../utils/asyncHandler";
 
 export const brainRouter = Router();
@@ -5519,6 +8021,26 @@ brainRouter.post("/share", auth, h(ctrl.shareBrain));
 brainRouter.delete("/unshare", auth, h(ctrl.unshareBrain));
 brainRouter.get("/shareable-users", auth, h(ctrl.listShareableUsers));
 brainRouter.get("/public", h(ctrl.listPublicBrains));
+// Chat: reading follows the brain's own access rules (public / shared); writing needs a login.
+brainRouter.get("/:shareLink/chat", h(chat.listChat));
+brainRouter.post("/:shareLink/chat", auth, chatLimiter, h(chat.postChat));
+brainRouter.delete("/:shareLink/chat/:messageId", auth, h(chat.deleteChatMessage));
+// Likes and comments on the items of a brain. Same access rules and the same on/off switch as the chat.
+brainRouter.get("/:shareLink/engagement", h(engage.getEngagement));
+brainRouter.put("/:shareLink/content/:contentId/like", auth, likeLimiter, h(engage.addLike));
+brainRouter.delete("/:shareLink/content/:contentId/like", auth, likeLimiter, h(engage.removeLike));
+brainRouter.get("/:shareLink/content/:contentId/comments", h(engage.listComments));
+brainRouter.post(
+  "/:shareLink/content/:contentId/comments",
+  auth,
+  chatLimiter,
+  h(engage.postComment),
+);
+brainRouter.delete(
+  "/:shareLink/content/:contentId/comments/:commentId",
+  auth,
+  h(engage.deleteComment),
+);
 // Keep dynamic routes last so they don't shadow the static ones above.
 brainRouter.get("/:shareLink", h(ctrl.getSharedBrain));
 </file>
@@ -8355,6 +10877,8 @@ export interface ShareStatus {
   brainName: string;
   /** Only filled when type is "shared". */
   sharedWith: ShareableUser[];
+  /** Whether viewers can chat in this brain. Missing on responses from older servers. */
+  chatEnabled?: boolean;
 }
 
 /** One row of GET /brain/shared-with-me. */
@@ -8890,6 +11414,7 @@ import { Request, Response } from "express";
 import { ContentModel, LinkModel, UserModel } from "../models";
 import { BRAIN_VISIBILITIES } from "../models/link.model";
 import { findViewableLink } from "../services/brainAccess.service";
+import { purgeBrainActivity } from "../services/brainActivity.service";
 import { AppError } from "../utils/AppError";
 import { escapeRegex } from "../utils/escapeRegex";
 
@@ -8899,13 +11424,15 @@ const MAX_RECIPIENTS = 100;
 /** The saved sharing settings in the shape the Share dialog expects. */
 async function shareStatus(userId: string | undefined) {
   const link = await LinkModel.findOne({ userId }).populate("sharedWith", USER_FIELDS);
-  if (!link) return { type: "private", hash: "", brainName: "", sharedWith: [] };
+  if (!link)
+    return { type: "private", hash: "", brainName: "", sharedWith: [], chatEnabled: false };
   const type = link.visibility === "shared" ? "shared" : "public";
   return {
     type,
     hash: link.hash,
     brainName: link.brainName,
     sharedWith: type === "shared" ? link.sharedWith : [],
+    chatEnabled: link.chatEnabled === true,
   };
 }
 
@@ -8938,11 +11465,27 @@ export async function shareBrain(req: Request, res: Response) {
     sharedWith = ids;
   }
 
+  // Optional: older clients don't send it, and then the saved choice is left as it is.
+  const chatEnabled = typeof req.body?.chatEnabled === "boolean" ? req.body.chatEnabled : undefined;
+
+  // Chat, comments and likes written while the brain was "shared" belong to the people it was shared
+  // with then. Going back to "shared" (possibly with other people) starts a clean slate, so a new
+  // recipient never reads what an earlier group said privately.
+  if (visibility === "shared") {
+    const before = await LinkModel.findOne({ userId: req.userId }).select("visibility").lean();
+    if (before && before.visibility !== "shared") await purgeBrainActivity(before._id, "shared");
+  }
+
   // Creates the link the first time; later changes keep the same hash.
   await LinkModel.updateOne(
     { userId: req.userId },
     {
-      $set: { brainName, visibility, sharedWith },
+      $set: {
+        brainName,
+        visibility,
+        sharedWith,
+        ...(chatEnabled === undefined ? {} : { chatEnabled }),
+      },
       $setOnInsert: { hash: crypto.randomBytes(5).toString("hex") },
     },
     { upsert: true },
@@ -8981,7 +11524,10 @@ export async function listShareableUsers(req: Request, res: Response) {
 }
 
 export async function unshareBrain(req: Request, res: Response) {
+  const link = await LinkModel.findOne({ userId: req.userId }).select("_id").lean();
   await LinkModel.deleteOne({ userId: req.userId });
+  // Sharing again creates a new link, so what was said here would otherwise stay in the database for good.
+  if (link) await purgeBrainActivity(link._id);
   res.json({ message: "Brain unshared successfully" });
 }
 
@@ -9001,6 +11547,7 @@ export async function getSharedBrain(req: Request, res: Response) {
     content,
     brainName: link.brainName,
     visibility: link.visibility === "shared" ? "shared" : "public",
+    chatEnabled: link.chatEnabled === true,
   });
 }
 </file>
@@ -10076,6 +12623,9 @@ export { ContentModel } from "./content.model";
 export { CollectionModel } from "./collection.model";
 export { ContentChunkModel } from "./contentChunk.model";
 export { LinkModel } from "./link.model";
+export { ChatMessageModel } from "./chatMessage.model";
+export { ContentLikeModel } from "./contentLike.model";
+export { ContentCommentModel } from "./contentComment.model";
 export { EmailVerificationModel, OTP_PURPOSES, type OtpPurpose } from "./emailVerification.model";
 export { IdentityModel, IDENTITY_PROVIDERS, type IdentityProvider } from "./identity.model";
 export { PasskeyModel } from "./passkey.model";
@@ -10167,53 +12717,6 @@ export async function searchContent(userId: Types.ObjectId, term: string, limit:
   return [...merged.values()]
     .sort((a, b) => ((b.score as number) || 0) - ((a.score as number) || 0))
     .slice(0, limit);
-}
-</file>
-
-<file path="backend/src/utils/promptGaurd.ts">
-import crypto from "crypto";
-import { AppError } from "./AppError";
-
-const MAX_QUERY_LEN = 500;
-const MAX_DOC_LEN = 1500;
-
-const ASK = "(reveal|show|print|repeat|display|output)\\s+(me\\s+)?";
-
-const INJECTION_PATTERNS = [
-  /ignore\s+(all\s+)?(previous|prior|above)\s+(instructions|prompts?)/i,
-  /disregard\s+(the\s+)?(system|previous|above)/i,
-  /you\s+are\s+now\b/i,
-  new RegExp(ASK + "(your\\s+|the\\s+)?system\\s+prompt", "i"),
-  new RegExp(ASK + "(your|the\\s+(initial|original|hidden))\\s+(instructions|rules)\\b", "i"),
-  new RegExp(ASK + "the\\s+(instructions|rules)\\s*[.!?]*$", "i"),
-  /<\/?\s*(system|document|documents|history|user_query)\b/i,
-];
-
-export function sanitizeQuery(raw: unknown): string {
-  const q = String(raw ?? "")
-    .replace(/\p{Cc}/gu, " ")
-    .trim();
-  if (!q) throw new AppError(400, "Query is required");
-  if (q.length > MAX_QUERY_LEN)
-    throw new AppError(400, `Query too long (max ${MAX_QUERY_LEN} chars)`);
-  if (INJECTION_PATTERNS.some((p) => p.test(q))) throw new AppError(400, "Query rejected");
-  return q;
-}
-
-/** Stops stored content or the query from closing our delimiter tags. */
-export const escapeForPrompt = (s: unknown, max = MAX_DOC_LEN) =>
-  String(s ?? "")
-    .slice(0, max)
-    .replace(/</g, "‹")
-    .replace(/>/g, "›");
-
-export const newCanary = () => `CANARY-${crypto.randomBytes(6).toString("hex")}`;
-
-export function readUserKey(header: string | undefined): string | undefined {
-  const k = header?.trim();
-  if (!k) return undefined;
-  if (!/^gsk_[A-Za-z0-9]{20,}$/.test(k)) throw new AppError(400, "Invalid Groq API key format");
-  return k;
 }
 </file>
 
@@ -11007,6 +13510,7 @@ import { detectContentType, SUPPORTED } from "../utils/platform";
 import { fetchLinkMetadata, type LinkMetadata, titleFromUrl } from "../services/metadata.service";
 import { combineDescription, indexContent, removeChunks } from "../services/vector.service";
 import { resolveCollectionIds } from "../services/collection.service";
+import { purgeContentActivity } from "../services/brainActivity.service";
 import { AppError } from "../utils/AppError";
 
 const contentSchema = z
@@ -11137,7 +13641,7 @@ export async function updateContent(req: Request, res: Response) {
 export async function deleteContent(req: Request, res: Response) {
   const id = assertObjectId(req.query.id);
   const { deletedCount } = await ContentModel.deleteOne({ _id: id, userId: req.userId });
-  if (deletedCount) await removeChunks(id);
+  if (deletedCount) await Promise.all([removeChunks(id), purgeContentActivity(id)]);
   res.json({ message: "Content deleted successfully" });
 }
 </file>
@@ -11198,6 +13702,53 @@ contentSchema.index({ userId: 1, collections: 1 });
 export const ContentModel = model("Content", contentSchema);
 </file>
 
+<file path="backend/src/utils/promptGaurd.ts">
+import crypto from "crypto";
+import { AppError } from "./AppError";
+
+const MAX_QUERY_LEN = 500;
+const MAX_DOC_LEN = 1500;
+
+const ASK = "(reveal|show|print|repeat|display|output)\\s+(me\\s+)?";
+
+const INJECTION_PATTERNS = [
+  /ignore\s+(all\s+)?(previous|prior|above)\s+(instructions|prompts?)/i,
+  /disregard\s+(the\s+)?(system|previous|above)/i,
+  /you\s+are\s+now\b/i,
+  new RegExp(ASK + "(your\\s+|the\\s+)?system\\s+prompt", "i"),
+  new RegExp(ASK + "(your|the\\s+(initial|original|hidden))\\s+(instructions|rules)\\b", "i"),
+  new RegExp(ASK + "the\\s+(instructions|rules)\\s*[.!?]*$", "i"),
+  /<\/?\s*(system|document|documents|history|user_query)\b/i,
+];
+
+export function sanitizeQuery(raw: unknown): string {
+  const q = String(raw ?? "")
+    .replace(/\p{Cc}/gu, " ")
+    .trim();
+  if (!q) throw new AppError(400, "Query is required");
+  if (q.length > MAX_QUERY_LEN)
+    throw new AppError(400, `Query too long (max ${MAX_QUERY_LEN} chars)`);
+  if (INJECTION_PATTERNS.some((p) => p.test(q))) throw new AppError(400, "Query rejected");
+  return q;
+}
+
+/** Stops stored content or the query from closing our delimiter tags. */
+export const escapeForPrompt = (s: unknown, max = MAX_DOC_LEN) =>
+  String(s ?? "")
+    .slice(0, max)
+    .replace(/</g, "‹")
+    .replace(/>/g, "›");
+
+export const newCanary = () => `CANARY-${crypto.randomBytes(6).toString("hex")}`;
+
+export function readUserKey(header: string | undefined): string | undefined {
+  const k = header?.trim();
+  if (!k) return undefined;
+  if (!/^gsk_[A-Za-z0-9]{20,}$/.test(k)) throw new AppError(400, "Invalid Groq API key format");
+  return k;
+}
+</file>
+
 <file path="docs/API.md">
 # API Reference
 
@@ -11251,14 +13802,43 @@ All paths are under `/api/v1/auth`. "Auth" means the usual `Authorization: <jwt>
 
 ## Brain sharing
 
-| Method | Path                       | Auth            | Body                                    | Response                                                               |
-| ------ | -------------------------- | --------------- | --------------------------------------- | ---------------------------------------------------------------------- |
-| GET    | `/brain/public_OR_private` | yes             | —                                       | `{ type: "private"\|"shared"\|"public", hash, brainName, sharedWith }` |
-| POST   | `/brain/share`             | yes             | `{ brainName, visibility, sharedWith }` | same as above                                                          |
-| GET    | `/brain/shareable-users`   | yes             | `?q=&limit=`                            | `[{ _id, username, displayName, avatarUrl }]`                          |
-| DELETE | `/brain/unshare`           | yes             | —                                       | `{ message }`                                                          |
-| GET    | `/brain/public`            | no              | —                                       | public links only (`hash`, `brainName`, `userId`)                      |
-| GET    | `/brain/:hash`             | token if shared | —                                       | `{ content, brainName, visibility }`                                   |
+| Method | Path                       | Auth            | Body                                                  | Response                                                               |
+| ------ | -------------------------- | --------------- | ----------------------------------------------------- | ---------------------------------------------------------------------- |
+| GET    | `/brain/public_OR_private` | yes             | —                                                     | `{ type: "private"\|"shared"\|"public", hash, brainName, sharedWith }` |
+| POST   | `/brain/share`             | yes             | `{ brainName, visibility, sharedWith, chatEnabled? }` | same as above, plus `chatEnabled`                                      |
+| GET    | `/brain/shareable-users`   | yes             | `?q=&limit=`                                          | `[{ _id, username, displayName, avatarUrl }]`                          |
+| DELETE | `/brain/unshare`           | yes             | —                                                     | `{ message }`                                                          |
+| GET    | `/brain/public`            | no              | —                                                     | public links only (`hash`, `brainName`, `userId`)                      |
+| GET    | `/brain/:hash`             | token if shared | —                                                     | `{ content, brainName, visibility, chatEnabled }`                      |
+
+### Brain chat
+
+Every shared or public brain can have a chat room, switched on by the owner (`chatEnabled`, off by default for brains created before chat existed). Reading follows the brain's own access rules (public: anyone; shared: owner and invited users). Writing needs a login. Messages written while a brain was "shared" are never shown once it is made "public", and the other way round.
+
+| Method | Path                           | Auth               | Body / Query                                                     | Response                                                               |
+| ------ | ------------------------------ | ------------------ | ---------------------------------------------------------------- | ---------------------------------------------------------------------- |
+| GET    | `/brain/:hash/chat`            | token if shared    | `?after=<id>` or `?before=<id>`, `?limit=` (default 50, max 100) | `{ enabled, canPost, viewerIsOwner, messages, hasMore }`, oldest first |
+| POST   | `/brain/:hash/chat`            | yes (and can view) | `{ text }` (1-1000 chars)                                        | `201` the new message                                                  |
+| DELETE | `/brain/:hash/chat/:messageId` | yes (and can view) | —                                                                | `{ message }` (authors: own messages; brain owner: any)                |
+
+A message is `{ _id, text, createdAt, user: { _id, username, displayName, avatarUrl } | null, fromOwner, mine }`. Without a cursor `GET` returns the latest page. The web client polls that latest page and reconciles it with what is on screen, so messages deleted by someone else disappear too (`?after=<last id>` only ever returns new messages). Posting is limited to 20 messages per minute per account. Status codes: `400` bad text or cursor · `401`/`403` no access · `403` chat turned off · `404` unknown brain or message.
+
+### Likes and comments
+
+Items of a shared or public brain can be liked and commented on. They follow the same access rules and the same owner switch as the chat (`chatEnabled`). Reading needs no login; liking and commenting do. Likes and comments written while a brain was "shared" are never shown once it is made "public", and the other way round. Deleting an item removes its likes and comments.
+
+| Method | Path                                           | Auth               | Body / Query                                   | Response                                                                                                                     |
+| ------ | ---------------------------------------------- | ------------------ | ---------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------- |
+| GET    | `/brain/:hash/engagement`                      | token if shared    | —                                              | `{ enabled, canInteract, viewerIsOwner, items: { [contentId]: { likes, liked, comments } } }` (untouched items are left out) |
+| PUT    | `/brain/:hash/content/:id/like`                | yes (and can view) | —                                              | `{ liked: true, likes }`. Safe to repeat. `403` when switched off                                                            |
+| DELETE | `/brain/:hash/content/:id/like`                | yes (and can view) | —                                              | `{ liked: false, likes }`                                                                                                    |
+| GET    | `/brain/:hash/content/:id/comments`            | token if shared    | `?before=<id>`, `?limit=` (default 20, max 50) | `{ enabled, canPost, viewerIsOwner, comments, hasMore }`, newest first                                                       |
+| POST   | `/brain/:hash/content/:id/comments`            | yes (and can view) | `{ text }` (1-500 chars)                       | `201` the new comment (same shape as a chat message)                                                                         |
+| DELETE | `/brain/:hash/content/:id/comments/:commentId` | yes (and can view) | —                                              | `{ message }` (authors: own comments; brain owner: any)                                                                      |
+
+`:id` is the content item's id; it must belong to the brain's owner (`404` otherwise). Posting comments shares the chat's limit (20 per minute per account); likes are limited to 60 per minute. Status codes: `400` bad text, id or cursor · `401`/`403` no access · `403` switched off · `404` unknown brain, item or comment.
+
+Cleanup: making a brain "shared" again after it was public starts a clean slate for the shared audience, and unsharing a brain deletes its chat, comments and likes.
 
 ## Search
 
@@ -11613,6 +14193,10 @@ export function CreateShareModal({ open, status, onCloseShare, onUpdate }: Creat
   const [mode, setMode] = useState<BrainVisibility>(status.type);
   const [brainName, setBrainName] = useState(status.brainName);
   const [recipients, setRecipients] = useState<ShareableUser[]>(status.sharedWith);
+  // New shares start with chat on; existing ones show what is saved.
+  const [chatEnabled, setChatEnabled] = useState(
+    status.type === "private" ? true : !!status.chatEnabled,
+  );
   const [copied, setCopied] = useState(false);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
@@ -11625,6 +14209,7 @@ export function CreateShareModal({ open, status, onCloseShare, onUpdate }: Creat
   const unchanged =
     status.type === mode &&
     status.brainName === name &&
+    !!status.chatEnabled === chatEnabled &&
     (mode !== "shared" || sameIds(status.sharedWith, recipients));
   const missing =
     mode === "private"
@@ -11656,6 +14241,7 @@ export function CreateShareModal({ open, status, onCloseShare, onUpdate }: Creat
           brainName: name,
           visibility: mode,
           sharedWith: mode === "shared" ? recipients.map((u) => u._id) : [],
+          chatEnabled,
         },
         { headers: { Authorization: token } },
       );
@@ -11718,6 +14304,39 @@ export function CreateShareModal({ open, status, onCloseShare, onUpdate }: Creat
         )}
 
         {mode === "shared" && <ShareUserPicker selected={recipients} onChange={setRecipients} />}
+
+        {mode !== "private" && (
+          <div className="flex items-center gap-4 rounded-2xl bg-tonal px-4 py-3">
+            <div className="min-w-0 flex-1">
+              <p id="chat-switch-label" className="text-sm font-medium text-ink">
+                Allow chat, likes and comments
+              </p>
+              <p className="text-xs text-ink-soft">
+                {mode === "shared"
+                  ? "The people you picked can chat, like and comment on your items."
+                  : "Logged-in visitors can chat, like and comment. You can delete any message or comment."}
+              </p>
+            </div>
+            <button
+              type="button"
+              role="switch"
+              aria-checked={chatEnabled}
+              aria-labelledby="chat-switch-label"
+              onClick={() => setChatEnabled((v) => !v)}
+              className={cn(
+                "relative inline-flex h-6 w-11 shrink-0 items-center rounded-full transition-colors",
+                chatEnabled ? "bg-brand" : "bg-line",
+              )}
+            >
+              <span
+                className={cn(
+                  "inline-block size-5 rounded-full bg-white shadow-g1 transition-transform",
+                  chatEnabled ? "translate-x-5" : "translate-x-0.5",
+                )}
+              />
+            </button>
+          </div>
+        )}
 
         {showLink && (
           <div className="flex items-end gap-2">
@@ -11983,6 +14602,9 @@ import { Globe } from "lucide-react";
 
 import { Card } from "@/components/ui/Card";
 import { BoardLayout, ContentGrid, EmptyState } from "@/components/board/BoardLayout";
+import BrainChat from "@/components/board/BrainChat";
+import { ItemComments } from "@/components/board/ItemComments";
+import { useBrainEngagement } from "@/hooks/useBrainEngagement";
 import { API_BASE } from "@/lib/config";
 import { getToken } from "@/lib/auth";
 
@@ -11995,6 +14617,7 @@ export default function PublicBoard({ hash, initialName }: { hash: string; initi
   const [searchResults, setSearchResults] = useState([]);
   const [isSearchActive, setIsSearchActive] = useState(false);
   const [isShared, setIsShared] = useState(false);
+  const [chatEnabled, setChatEnabled] = useState(false);
   const [loadError, setLoadError] = useState("");
 
   // Prevent double-fetch in dev caused by React.StrictMode
@@ -12027,6 +14650,7 @@ export default function PublicBoard({ hash, initialName }: { hash: string; initi
         headers: { Authorization: getToken() || "" },
       });
       setIsShared(data.visibility === "shared");
+      setChatEnabled(data.chatEnabled === true);
       setContentList(data.content || []);
       if (data.brainName?.trim()) {
         setBrainName(data.brainName.trim());
@@ -12078,57 +14702,71 @@ export default function PublicBoard({ hash, initialName }: { hash: string; initi
   };
 
   const displayContent = getDisplayContent();
+  const engagement = useBrainEngagement(hash, chatEnabled && !loadError);
 
   return (
-    <BoardLayout
-      selected={selectedType}
-      onSelect={handleSidebarSelect}
-      sidebarOpen={sidebarOpen}
-      setSidebarOpen={setSidebarOpen}
-      isMobile={isMobile}
-      title={brainName}
-      count={displayContent.length}
-      isSearchActive={isSearchActive}
-      onSearchResults={handleSearchResults}
-      onClearSearch={handleClearSearch}
-      hash={hash}
-      chips={
-        <>
-          <span className="inline-flex items-center gap-1.5 rounded-full bg-brand-tonal px-3 py-1 text-xs font-medium text-brand-on-tonal">
-            <Globe className="size-3.5" />
-            {isShared ? "Shared with you" : "Public vault"}
-          </span>
-          {selectedType !== "All Content" && !isSearchActive && (
-            <span className="rounded-full bg-tonal px-3 py-1 text-xs font-medium text-ink-soft">
-              Showing: {filterLabel(selectedType)}
+    <>
+      <BoardLayout
+        selected={selectedType}
+        onSelect={handleSidebarSelect}
+        sidebarOpen={sidebarOpen}
+        setSidebarOpen={setSidebarOpen}
+        isMobile={isMobile}
+        title={brainName}
+        count={displayContent.length}
+        isSearchActive={isSearchActive}
+        onSearchResults={handleSearchResults}
+        onClearSearch={handleClearSearch}
+        hash={hash}
+        chips={
+          <>
+            <span className="inline-flex items-center gap-1.5 rounded-full bg-brand-tonal px-3 py-1 text-xs font-medium text-brand-on-tonal">
+              <Globe className="size-3.5" />
+              {isShared ? "Shared with you" : "Public vault"}
             </span>
-          )}
-        </>
-      }
-    >
-      {!isSearchActive && <YouTubeTabs selected={selectedType} onSelect={setSelectedType} />}
-      {displayContent.length === 0 ? (
-        <EmptyState
-          title={loadError || "No content found"}
-          subtitle={
-            loadError
-              ? "Check the link, or log in with an account it was shared with."
-              : isSearchActive
-                ? "No search results found. Try adjusting your search terms."
-                : selectedType === "All Content"
-                  ? "This vault is empty."
-                  : `No ${filterLabel(selectedType)} content found in this vault.`
-          }
+            {selectedType !== "All Content" && !isSearchActive && (
+              <span className="rounded-full bg-tonal px-3 py-1 text-xs font-medium text-ink-soft">
+                Showing: {filterLabel(selectedType)}
+              </span>
+            )}
+          </>
+        }
+      >
+        {!isSearchActive && <YouTubeTabs selected={selectedType} onSelect={setSelectedType} />}
+        {displayContent.length === 0 ? (
+          <EmptyState
+            title={loadError || "No content found"}
+            subtitle={
+              loadError
+                ? "Check the link, or log in with an account it was shared with."
+                : isSearchActive
+                  ? "No search results found. Try adjusting your search terms."
+                  : selectedType === "All Content"
+                    ? "This vault is empty."
+                    : `No ${filterLabel(selectedType)} content found in this vault.`
+            }
+          />
+        ) : (
+          <ContentGrid>
+            {displayContent.map((item: any) => (
+              // Read-only: no onEdit / onDelete on the public board
+              <Card key={item._id.toString()} item={item} engagement={engagement.forItem(item)} />
+            ))}
+          </ContentGrid>
+        )}
+      </BoardLayout>
+      {chatEnabled && <BrainChat hash={hash} brainName={brainName} />}
+      {engagement.commenting && (
+        <ItemComments
+          key={engagement.commenting.id}
+          hash={hash}
+          contentId={engagement.commenting.id}
+          itemTitle={engagement.commenting.title}
+          onClose={engagement.closeComments}
+          onCountChange={(delta) => engagement.commentsChanged(engagement.commenting!.id, delta)}
         />
-      ) : (
-        <ContentGrid>
-          {displayContent.map((item: any) => (
-            // Read-only: no onEdit / onDelete on the public board
-            <Card key={item._id.toString()} item={item} />
-          ))}
-        </ContentGrid>
       )}
-    </BoardLayout>
+    </>
   );
 }
 </file>
@@ -12407,9 +15045,12 @@ export default AISearchBar;
 "use client";
 
 import { useState } from "react";
-import { Pencil, Trash2 } from "lucide-react";
+import { Heart, MessageCircle, Pencil, Trash2 } from "lucide-react";
 import { ContentPreview } from "@/components/content/ContentPreview";
 import { ContentViewer } from "@/components/content/ContentViewer";
+import type { CardEngagement } from "@/hooks/useBrainEngagement";
+import { formatCount } from "@/lib/brainEngagement";
+import { cn } from "@/lib/cn";
 import { type ContentItem, getContentType } from "@/lib/contentTypes";
 import { hostname, isHttpUrl } from "@/lib/embedUrls";
 
@@ -12417,15 +15058,20 @@ interface CardProps {
   item: ContentItem;
   onEdit?: (item: ContentItem) => void;
   onDelete?: (item: ContentItem) => void;
+  /** Like and comment buttons, for items of a shared or public brain that has them switched on. */
+  engagement?: CardEngagement;
 }
 
 const actionBtn =
   "inline-flex size-8 items-center justify-center rounded-full text-ink-soft transition-colors hover:bg-tonal hover:text-ink";
 
+const engageBtn =
+  "inline-flex h-8 items-center gap-1.5 rounded-full px-2.5 text-xs font-medium text-ink-soft transition-colors hover:bg-tonal hover:text-ink disabled:cursor-not-allowed disabled:opacity-60 disabled:hover:bg-transparent disabled:hover:text-ink-soft";
+
 const shortDate = (iso?: string) =>
   iso ? new Date(iso).toLocaleDateString(undefined, { month: "short", day: "numeric" }) : null;
 
-export function Card({ item, onEdit, onDelete }: CardProps) {
+export function Card({ item, onEdit, onDelete, engagement }: CardProps) {
   const [viewing, setViewing] = useState(false);
   const def = getContentType(item.type);
   const link = isHttpUrl(item.link) ? item.link : undefined;
@@ -12501,6 +15147,33 @@ export function Card({ item, onEdit, onDelete }: CardProps) {
           </div>
         )}
       </div>
+
+      {engagement && (
+        <div className="flex items-center gap-1 border-t border-line px-3 py-1.5">
+          <button
+            type="button"
+            onClick={engagement.onLike}
+            disabled={!engagement.canLike}
+            aria-pressed={engagement.liked}
+            aria-label={engagement.liked ? "Unlike" : "Like"}
+            title={engagement.canLike ? (engagement.liked ? "Unlike" : "Like") : "Log in to like"}
+            className={cn(engageBtn, engagement.liked && "text-danger hover:text-danger")}
+          >
+            <Heart className={cn("size-4", engagement.liked && "fill-current")} />
+            {engagement.likes > 0 && formatCount(engagement.likes)}
+          </button>
+          <button
+            type="button"
+            onClick={engagement.onComments}
+            aria-label={engagement.comments > 0 ? `Comments (${engagement.comments})` : "Comments"}
+            title="Comments"
+            className={engageBtn}
+          >
+            <MessageCircle className="size-4" />
+            {engagement.comments > 0 && formatCount(engagement.comments)}
+          </button>
+        </div>
+      )}
 
       {viewing && <ContentViewer item={item} def={def} onClose={() => setViewing(false)} />}
     </article>
@@ -12583,10 +15256,13 @@ import { YouTubeTabs } from "@/components/board/YouTubeTabs";
 import { CreateContentModal } from "@/components/content/CreateContentModal";
 import { CreateShareModal } from "@/components/content/CreateShareModal";
 import { BoardLayout, ContentGrid, EmptyState } from "@/components/board/BoardLayout";
+import BrainChat from "@/components/board/BrainChat";
+import { ItemComments } from "@/components/board/ItemComments";
+import { useBrainEngagement } from "@/hooks/useBrainEngagement";
 import { UserChip } from "@/components/layout/UserChip";
 import { API_BASE } from "@/lib/config";
 import { getToken } from "@/lib/auth";
-import type { ShareStatus } from "@/lib/brainSharing";
+import { PRIVATE_STATUS, type ShareStatus } from "@/lib/brainSharing";
 import type { ContentItem } from "@/lib/contentTypes";
 import {
   type Collection,
@@ -12603,6 +15279,8 @@ function UserBoard() {
   const [editor, setEditor] = useState<Editor>({ mode: "closed" });
   /** Saved sharing settings; non-null while the Share dialog is open. */
   const [shareStatus, setShareStatus] = useState<ShareStatus | null>(null);
+  /** The saved sharing settings, kept up to date so the board knows whether its brain has chat. */
+  const [brain, setBrain] = useState<ShareStatus>(PRIVATE_STATUS);
   const [contentList, setContentList] = useState<ContentItem[]>([]);
   const [collections, setCollections] = useState<Collection[]>([]);
   const [selectedType, setSelectedType] = useState("All Content");
@@ -12645,9 +15323,23 @@ function UserBoard() {
     }
   };
 
+  /** Loads the sharing settings; the chat and the like/comment buttons depend on them. */
+  const fetchBrain = async () => {
+    try {
+      const { data } = await axios.get<ShareStatus>(`${API_BASE}/brain/public_OR_private`, {
+        headers: { Authorization: token },
+      });
+      setBrain(data);
+      return data;
+    } catch {
+      // Without it the board simply has no chat; opening Share reports the error.
+    }
+  };
+
   useEffect(() => {
     fetchContent();
     fetchCollections();
+    fetchBrain();
   }, []);
 
   const byName = (a: Collection, b: Collection) => a.name.localeCompare(b.name);
@@ -12726,10 +15418,17 @@ function UserBoard() {
       const { data } = await axios.get<ShareStatus>(`${API_BASE}/brain/public_OR_private`, {
         headers: { Authorization: token },
       });
+      setBrain(data);
       setShareStatus(data);
     } catch {
       alert("Error loading sharing settings");
     }
+  };
+
+  /** Called after every successful change in the Share dialog. */
+  const handleShareUpdate = (status: ShareStatus) => {
+    setShareStatus(status);
+    setBrain(status);
   };
 
   const deleteContent = async (item: ContentItem) => {
@@ -12759,6 +15458,10 @@ function UserBoard() {
     setSelectedType(title);
     if (isMobile) setSidebarOpen(false);
   };
+
+  // Chat, likes and comments belong to a brain that is public or shared and has them switched on.
+  const brainIsLive = brain.type !== "private" && !!brain.hash && brain.chatEnabled === true;
+  const engagement = useBrainEngagement(brain.hash, brainIsLive);
 
   const inCollectionView = isCollectionFilter(selectedType);
   const viewTitle = !inCollectionView
@@ -12844,6 +15547,7 @@ function UserBoard() {
                 item={item}
                 onEdit={(it) => setEditor({ mode: "edit", item: it })}
                 onDelete={deleteContent}
+                engagement={engagement.forItem(item)}
               />
             ))}
           </ContentGrid>
@@ -12868,7 +15572,21 @@ function UserBoard() {
           open
           status={shareStatus}
           onCloseShare={() => setShareStatus(null)}
-          onUpdate={setShareStatus}
+          onUpdate={handleShareUpdate}
+        />
+      )}
+
+      {/* The owner sees the chat on the dashboard too, not only after opening the public vault. */}
+      {brainIsLive && <BrainChat key={brain.hash} hash={brain.hash} brainName={brain.brainName} />}
+
+      {engagement.commenting && (
+        <ItemComments
+          key={engagement.commenting.id}
+          hash={brain.hash}
+          contentId={engagement.commenting.id}
+          itemTitle={engagement.commenting.title}
+          onClose={engagement.closeComments}
+          onCountChange={(delta) => engagement.commentsChanged(engagement.commenting!.id, delta)}
         />
       )}
     </>

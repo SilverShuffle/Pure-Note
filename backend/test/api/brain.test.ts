@@ -4,7 +4,14 @@ import assert from "node:assert/strict";
 import { afterEach, mock, test } from "node:test";
 import request from "supertest";
 import { app } from "../../src/app";
-import { ContentModel, LinkModel, UserModel } from "../../src/models";
+import {
+  ChatMessageModel,
+  ContentCommentModel,
+  ContentLikeModel,
+  ContentModel,
+  LinkModel,
+  UserModel,
+} from "../../src/models";
 import { newId, query, tokenFor } from "../helpers/http";
 
 afterEach(() => mock.restoreAll());
@@ -93,11 +100,73 @@ test("POST /brain/share (public) ignores any sharedWith list", async () => {
   assert.deepEqual((updateOne.mock.calls[0].arguments[1] as any).$set.sharedWith, []);
 });
 
-test("DELETE /brain/unshare removes only the caller's link", async () => {
+/** Stubs the three collections that hold what people did in a brain, and records what gets removed. */
+function stubActivityPurge() {
+  const stub = (model: { deleteMany: unknown }) =>
+    mock.method(model as typeof ChatMessageModel, "deleteMany", (async () => ({})) as never);
+  return {
+    chat: stub(ChatMessageModel),
+    comments: stub(ContentCommentModel),
+    likes: stub(ContentLikeModel),
+  };
+}
+
+test("DELETE /brain/unshare removes only the caller's link and everything said in it", async () => {
+  const brainId = newId();
+  const find = mock.method(LinkModel, "findOne", (() => query({ _id: brainId })) as never);
   const del = mock.method(LinkModel, "deleteOne", (async () => ({})) as never);
+  const purged = stubActivityPurge();
+
   const res = await as(owner, request(app).delete("/api/v1/brain/unshare"));
   assert.equal(res.status, 200);
+  assert.deepEqual(find.mock.calls[0].arguments[0], { userId: owner.toString() });
   assert.deepEqual(del.mock.calls[0].arguments[0], { userId: owner.toString() });
+  for (const stub of Object.values(purged))
+    assert.deepEqual(stub.mock.calls[0].arguments[0], { brainId }, "whole room, any audience");
+});
+
+test("DELETE /brain/unshare with no link leaves nothing to purge", async () => {
+  mock.method(LinkModel, "findOne", (() => query(null)) as never);
+  mock.method(LinkModel, "deleteOne", (async () => ({})) as never);
+  const purged = stubActivityPurge();
+  assert.equal((await as(owner, request(app).delete("/api/v1/brain/unshare"))).status, 200);
+  assert.equal(purged.chat.mock.callCount(), 0);
+});
+
+test("POST /brain/share: going back to 'shared' starts a clean slate for the shared audience only", async () => {
+  const brainId = newId();
+  const withExisting = (existing: object | null) => {
+    mock.restoreAll();
+    mock.method(LinkModel, "updateOne", (async () => ({})) as never);
+    mock.method(UserModel, "countDocuments", (async ({ _id }: any) => _id.$in.length) as never);
+    mock.method(LinkModel, "findOne", (() => query(existing)) as never);
+    return stubActivityPurge();
+  };
+  const toShared = { brainName: "B", visibility: "shared", sharedWith: [friend.toString()] };
+
+  // public -> shared: what an earlier group said privately must not reach the new group.
+  let purged = withExisting({ _id: brainId, visibility: "public" });
+  assert.equal((await share(toShared)).status, 200);
+  for (const stub of Object.values(purged))
+    assert.deepEqual(stub.mock.calls[0].arguments[0], { brainId, audience: "shared" });
+
+  // links from before visibility existed count as public
+  purged = withExisting({ _id: brainId });
+  await share(toShared);
+  assert.equal(purged.chat.mock.callCount(), 1);
+
+  // shared -> shared (e.g. adding a person) keeps the conversation
+  purged = withExisting({ _id: brainId, visibility: "shared" });
+  await share(toShared);
+  assert.equal(purged.chat.mock.callCount(), 0);
+
+  // shared -> public and a brand-new link purge nothing
+  purged = withExisting({ _id: brainId, visibility: "shared" });
+  await share({ brainName: "B", visibility: "public" });
+  assert.equal(purged.chat.mock.callCount(), 0);
+  purged = withExisting(null);
+  await share(toShared);
+  assert.equal(purged.chat.mock.callCount(), 0);
 });
 
 // ---------- GET /brain/public ----------

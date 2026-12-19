@@ -11,10 +11,13 @@ import { YouTubeTabs } from "@/components/board/YouTubeTabs";
 import { CreateContentModal } from "@/components/content/CreateContentModal";
 import { CreateShareModal } from "@/components/content/CreateShareModal";
 import { BoardLayout, ContentGrid, EmptyState } from "@/components/board/BoardLayout";
+import BrainChat from "@/components/board/BrainChat";
+import { ItemComments } from "@/components/board/ItemComments";
+import { useBrainEngagement } from "@/hooks/useBrainEngagement";
 import { UserChip } from "@/components/layout/UserChip";
 import { API_BASE } from "@/lib/config";
 import { getToken } from "@/lib/auth";
-import type { ShareStatus } from "@/lib/brainSharing";
+import { PRIVATE_STATUS, type ShareStatus } from "@/lib/brainSharing";
 import type { ContentItem } from "@/lib/contentTypes";
 import {
   type Collection,
@@ -31,6 +34,8 @@ function UserBoard() {
   const [editor, setEditor] = useState<Editor>({ mode: "closed" });
   /** Saved sharing settings; non-null while the Share dialog is open. */
   const [shareStatus, setShareStatus] = useState<ShareStatus | null>(null);
+  /** The saved sharing settings, kept up to date so the board knows whether its brain has chat. */
+  const [brain, setBrain] = useState<ShareStatus>(PRIVATE_STATUS);
   const [contentList, setContentList] = useState<ContentItem[]>([]);
   const [collections, setCollections] = useState<Collection[]>([]);
   const [selectedType, setSelectedType] = useState("All Content");
@@ -73,9 +78,23 @@ function UserBoard() {
     }
   };
 
+  /** Loads the sharing settings; the chat and the like/comment buttons depend on them. */
+  const fetchBrain = async () => {
+    try {
+      const { data } = await axios.get<ShareStatus>(`${API_BASE}/brain/public_OR_private`, {
+        headers: { Authorization: token },
+      });
+      setBrain(data);
+      return data;
+    } catch {
+      // Without it the board simply has no chat; opening Share reports the error.
+    }
+  };
+
   useEffect(() => {
     fetchContent();
     fetchCollections();
+    fetchBrain();
   }, []);
 
   const byName = (a: Collection, b: Collection) => a.name.localeCompare(b.name);
@@ -154,10 +173,17 @@ function UserBoard() {
       const { data } = await axios.get<ShareStatus>(`${API_BASE}/brain/public_OR_private`, {
         headers: { Authorization: token },
       });
+      setBrain(data);
       setShareStatus(data);
     } catch {
       alert("Error loading sharing settings");
     }
+  };
+
+  /** Called after every successful change in the Share dialog. */
+  const handleShareUpdate = (status: ShareStatus) => {
+    setShareStatus(status);
+    setBrain(status);
   };
 
   const deleteContent = async (item: ContentItem) => {
@@ -187,6 +213,10 @@ function UserBoard() {
     setSelectedType(title);
     if (isMobile) setSidebarOpen(false);
   };
+
+  // Chat, likes and comments belong to a brain that is public or shared and has them switched on.
+  const brainIsLive = brain.type !== "private" && !!brain.hash && brain.chatEnabled === true;
+  const engagement = useBrainEngagement(brain.hash, brainIsLive);
 
   const inCollectionView = isCollectionFilter(selectedType);
   const viewTitle = !inCollectionView
@@ -272,6 +302,7 @@ function UserBoard() {
                 item={item}
                 onEdit={(it) => setEditor({ mode: "edit", item: it })}
                 onDelete={deleteContent}
+                engagement={engagement.forItem(item)}
               />
             ))}
           </ContentGrid>
@@ -296,7 +327,21 @@ function UserBoard() {
           open
           status={shareStatus}
           onCloseShare={() => setShareStatus(null)}
-          onUpdate={setShareStatus}
+          onUpdate={handleShareUpdate}
+        />
+      )}
+
+      {/* The owner sees the chat on the dashboard too, not only after opening the public vault. */}
+      {brainIsLive && <BrainChat key={brain.hash} hash={brain.hash} brainName={brain.brainName} />}
+
+      {engagement.commenting && (
+        <ItemComments
+          key={engagement.commenting.id}
+          hash={brain.hash}
+          contentId={engagement.commenting.id}
+          itemTitle={engagement.commenting.title}
+          onClose={engagement.closeComments}
+          onCountChange={(delta) => engagement.commentsChanged(engagement.commenting!.id, delta)}
         />
       )}
     </>
