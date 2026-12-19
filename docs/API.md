@@ -50,14 +50,43 @@ All paths are under `/api/v1/auth`. "Auth" means the usual `Authorization: <jwt>
 
 ## Brain sharing
 
-| Method | Path                       | Auth            | Body                                    | Response                                                               |
-| ------ | -------------------------- | --------------- | --------------------------------------- | ---------------------------------------------------------------------- |
-| GET    | `/brain/public_OR_private` | yes             | —                                       | `{ type: "private"\|"shared"\|"public", hash, brainName, sharedWith }` |
-| POST   | `/brain/share`             | yes             | `{ brainName, visibility, sharedWith }` | same as above                                                          |
-| GET    | `/brain/shareable-users`   | yes             | `?q=&limit=`                            | `[{ _id, username, displayName, avatarUrl }]`                          |
-| DELETE | `/brain/unshare`           | yes             | —                                       | `{ message }`                                                          |
-| GET    | `/brain/public`            | no              | —                                       | public links only (`hash`, `brainName`, `userId`)                      |
-| GET    | `/brain/:hash`             | token if shared | —                                       | `{ content, brainName, visibility }`                                   |
+| Method | Path                       | Auth            | Body                                                  | Response                                                               |
+| ------ | -------------------------- | --------------- | ----------------------------------------------------- | ---------------------------------------------------------------------- |
+| GET    | `/brain/public_OR_private` | yes             | —                                                     | `{ type: "private"\|"shared"\|"public", hash, brainName, sharedWith }` |
+| POST   | `/brain/share`             | yes             | `{ brainName, visibility, sharedWith, chatEnabled? }` | same as above, plus `chatEnabled`                                      |
+| GET    | `/brain/shareable-users`   | yes             | `?q=&limit=`                                          | `[{ _id, username, displayName, avatarUrl }]`                          |
+| DELETE | `/brain/unshare`           | yes             | —                                                     | `{ message }`                                                          |
+| GET    | `/brain/public`            | no              | —                                                     | public links only (`hash`, `brainName`, `userId`)                      |
+| GET    | `/brain/:hash`             | token if shared | —                                                     | `{ content, brainName, visibility, chatEnabled }`                      |
+
+### Brain chat
+
+Every shared or public brain can have a chat room, switched on by the owner (`chatEnabled`, off by default for brains created before chat existed). Reading follows the brain's own access rules (public: anyone; shared: owner and invited users). Writing needs a login. Messages written while a brain was "shared" are never shown once it is made "public", and the other way round.
+
+| Method | Path                           | Auth               | Body / Query                                                     | Response                                                               |
+| ------ | ------------------------------ | ------------------ | ---------------------------------------------------------------- | ---------------------------------------------------------------------- |
+| GET    | `/brain/:hash/chat`            | token if shared    | `?after=<id>` or `?before=<id>`, `?limit=` (default 50, max 100) | `{ enabled, canPost, viewerIsOwner, messages, hasMore }`, oldest first |
+| POST   | `/brain/:hash/chat`            | yes (and can view) | `{ text }` (1-1000 chars)                                        | `201` the new message                                                  |
+| DELETE | `/brain/:hash/chat/:messageId` | yes (and can view) | —                                                                | `{ message }` (authors: own messages; brain owner: any)                |
+
+A message is `{ _id, text, createdAt, user: { _id, username, displayName, avatarUrl } | null, fromOwner, mine }`. Without a cursor `GET` returns the latest page. The web client polls that latest page and reconciles it with what is on screen, so messages deleted by someone else disappear too (`?after=<last id>` only ever returns new messages). Posting is limited to 20 messages per minute per account. Status codes: `400` bad text or cursor · `401`/`403` no access · `403` chat turned off · `404` unknown brain or message.
+
+### Likes and comments
+
+Items of a shared or public brain can be liked and commented on. They follow the same access rules and the same owner switch as the chat (`chatEnabled`). Reading needs no login; liking and commenting do. Likes and comments written while a brain was "shared" are never shown once it is made "public", and the other way round. Deleting an item removes its likes and comments.
+
+| Method | Path                                           | Auth               | Body / Query                                   | Response                                                                                                                     |
+| ------ | ---------------------------------------------- | ------------------ | ---------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------- |
+| GET    | `/brain/:hash/engagement`                      | token if shared    | —                                              | `{ enabled, canInteract, viewerIsOwner, items: { [contentId]: { likes, liked, comments } } }` (untouched items are left out) |
+| PUT    | `/brain/:hash/content/:id/like`                | yes (and can view) | —                                              | `{ liked: true, likes }`. Safe to repeat. `403` when switched off                                                            |
+| DELETE | `/brain/:hash/content/:id/like`                | yes (and can view) | —                                              | `{ liked: false, likes }`                                                                                                    |
+| GET    | `/brain/:hash/content/:id/comments`            | token if shared    | `?before=<id>`, `?limit=` (default 20, max 50) | `{ enabled, canPost, viewerIsOwner, comments, hasMore }`, newest first                                                       |
+| POST   | `/brain/:hash/content/:id/comments`            | yes (and can view) | `{ text }` (1-500 chars)                       | `201` the new comment (same shape as a chat message)                                                                         |
+| DELETE | `/brain/:hash/content/:id/comments/:commentId` | yes (and can view) | —                                              | `{ message }` (authors: own comments; brain owner: any)                                                                      |
+
+`:id` is the content item's id; it must belong to the brain's owner (`404` otherwise). Posting comments shares the chat's limit (20 per minute per account); likes are limited to 60 per minute. Status codes: `400` bad text, id or cursor · `401`/`403` no access · `403` switched off · `404` unknown brain, item or comment.
+
+Cleanup: making a brain "shared" again after it was public starts a clean slate for the shared audience, and unsharing a brain deletes its chat, comments and likes.
 
 ## Search
 

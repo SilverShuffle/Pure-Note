@@ -55,6 +55,10 @@ export function CreateShareModal({ open, status, onCloseShare, onUpdate }: Creat
   const [mode, setMode] = useState<BrainVisibility>(status.type);
   const [brainName, setBrainName] = useState(status.brainName);
   const [recipients, setRecipients] = useState<ShareableUser[]>(status.sharedWith);
+  // New shares start with chat on; existing ones show what is saved.
+  const [chatEnabled, setChatEnabled] = useState(
+    status.type === "private" ? true : !!status.chatEnabled,
+  );
   const [copied, setCopied] = useState(false);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
@@ -67,6 +71,7 @@ export function CreateShareModal({ open, status, onCloseShare, onUpdate }: Creat
   const unchanged =
     status.type === mode &&
     status.brainName === name &&
+    !!status.chatEnabled === chatEnabled &&
     (mode !== "shared" || sameIds(status.sharedWith, recipients));
   const missing =
     mode === "private"
@@ -98,6 +103,7 @@ export function CreateShareModal({ open, status, onCloseShare, onUpdate }: Creat
           brainName: name,
           visibility: mode,
           sharedWith: mode === "shared" ? recipients.map((u) => u._id) : [],
+          chatEnabled,
         },
         { headers: { Authorization: token } },
       );
@@ -160,6 +166,39 @@ export function CreateShareModal({ open, status, onCloseShare, onUpdate }: Creat
         )}
 
         {mode === "shared" && <ShareUserPicker selected={recipients} onChange={setRecipients} />}
+
+        {mode !== "private" && (
+          <div className="flex items-center gap-4 rounded-2xl bg-tonal px-4 py-3">
+            <div className="min-w-0 flex-1">
+              <p id="chat-switch-label" className="text-sm font-medium text-ink">
+                Allow chat, likes and comments
+              </p>
+              <p className="text-xs text-ink-soft">
+                {mode === "shared"
+                  ? "The people you picked can chat, like and comment on your items."
+                  : "Logged-in visitors can chat, like and comment. You can delete any message or comment."}
+              </p>
+            </div>
+            <button
+              type="button"
+              role="switch"
+              aria-checked={chatEnabled}
+              aria-labelledby="chat-switch-label"
+              onClick={() => setChatEnabled((v) => !v)}
+              className={cn(
+                "relative inline-flex h-6 w-11 shrink-0 items-center rounded-full transition-colors",
+                chatEnabled ? "bg-brand" : "bg-line",
+              )}
+            >
+              <span
+                className={cn(
+                  "inline-block size-5 rounded-full bg-white shadow-g1 transition-transform",
+                  chatEnabled ? "translate-x-5" : "translate-x-0.5",
+                )}
+              />
+            </button>
+          </div>
+        )}
 
         {showLink && (
           <div className="flex items-end gap-2">

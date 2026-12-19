@@ -22,3 +22,19 @@ export const previewLimiter = rateLimit({
   limit: 240,
   message: { message: "Too many preview requests, try again shortly" },
 });
+
+/** Posting in a brain chat. Runs after `auth`, so it counts per account instead of per IP. */
+export const chatLimiter = rateLimit({
+  ...base,
+  limit: 20,
+  keyGenerator: (req) => req.userId ?? "anonymous",
+  message: { message: "You're sending messages too fast, try again shortly" },
+});
+
+/** Liking / un-liking an item. Cheap, but it still writes, so it is bounded per account. */
+export const likeLimiter = rateLimit({
+  ...base,
+  limit: 60,
+  keyGenerator: (req) => req.userId ?? "anonymous",
+  message: { message: "You're liking too fast, try again shortly" },
+});

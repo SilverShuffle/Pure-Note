@@ -37,6 +37,9 @@ types/               Express type augmentation (req.userId)
 | `users`              | `username` (unique), `email` (unique), `password` (bcrypt)    |                                                                |
 | `contents`           | `title`, `link`, `type`, `description`, `userId`, `embedding` | `embedding` (384 floats) is generated in a `pre("save")` hook  |
 | `links`              | `hash` (unique), `userId` (unique), `brainName`               | Existence of a link = the user's brain is public. One per user |
+| `chatmessages`       | `brainId` (the link), `audience`, `userId`, `text`            | Brain chat. `links.chatEnabled` switches it on per brain       |
+| `contentcomments`    | `brainId`, `contentId`, `audience`, `userId`, `text`          | Comments on items of a brain. Same switch and audience rules   |
+| `contentlikes`       | `brainId`, `contentId`, `audience`, `userId`                  | One like per person per item (unique index)                    |
 | `emailverifications` | `email`, `otp`, `purpose`, `expiresAt`                        | TTL index deletes expired codes automatically                  |
 
 ### Authentication & verification flows

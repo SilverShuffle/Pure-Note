@@ -6,6 +6,7 @@ import { detectContentType, SUPPORTED } from "../utils/platform";
 import { fetchLinkMetadata, type LinkMetadata, titleFromUrl } from "../services/metadata.service";
 import { combineDescription, indexContent, removeChunks } from "../services/vector.service";
 import { resolveCollectionIds } from "../services/collection.service";
+import { purgeContentActivity } from "../services/brainActivity.service";
 import { AppError } from "../utils/AppError";
 
 const contentSchema = z
@@ -136,6 +137,6 @@ export async function updateContent(req: Request, res: Response) {
 export async function deleteContent(req: Request, res: Response) {
   const id = assertObjectId(req.query.id);
   const { deletedCount } = await ContentModel.deleteOne({ _id: id, userId: req.userId });
-  if (deletedCount) await removeChunks(id);
+  if (deletedCount) await Promise.all([removeChunks(id), purgeContentActivity(id)]);
   res.json({ message: "Content deleted successfully" });
 }

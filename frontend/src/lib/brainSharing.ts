@@ -15,6 +15,8 @@ export interface ShareStatus {
   brainName: string;
   /** Only filled when type is "shared". */
   sharedWith: ShareableUser[];
+  /** Whether viewers can chat in this brain. Missing on responses from older servers. */
+  chatEnabled?: boolean;
 }
 
 /** One row of GET /brain/shared-with-me. */

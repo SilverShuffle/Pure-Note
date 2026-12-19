@@ -4,7 +4,12 @@ import assert from "node:assert/strict";
 import { afterEach, mock, test } from "node:test";
 import request from "supertest";
 import { app } from "../../src/app";
-import { ContentChunkModel, ContentModel } from "../../src/models";
+import {
+  ContentChunkModel,
+  ContentCommentModel,
+  ContentLikeModel,
+  ContentModel,
+} from "../../src/models";
 import { newId, query, tokenFor } from "../helpers/http";
 
 afterEach(() => mock.restoreAll());
@@ -118,10 +123,22 @@ test("DELETE /deleteContent: bad id is 400, deletion is scoped to the caller", a
   assert.equal(chunks.mock.callCount(), 0, "another user's item must not lose its search chunks");
 });
 
-test("DELETE /deleteContent also removes the item's search chunks when it was deleted", async () => {
+test("DELETE /deleteContent also removes the item's search chunks, comments and likes when it was deleted", async () => {
   const id = newId().toString();
   mock.method(ContentModel, "deleteOne", (async () => ({ deletedCount: 1 })) as never);
   const chunks = mock.method(ContentChunkModel, "deleteMany", (async () => ({})) as never);
+  const comments = mock.method(ContentCommentModel, "deleteMany", (async () => ({})) as never);
+  const likes = mock.method(ContentLikeModel, "deleteMany", (async () => ({})) as never);
   await as(request(app).delete(`/api/v1/deleteContent?id=${id}`));
   assert.equal(chunks.mock.callCount(), 1);
+  assert.deepEqual(comments.mock.calls[0].arguments[0], { contentId: id });
+  assert.deepEqual(likes.mock.calls[0].arguments[0], { contentId: id });
+});
+
+test("DELETE /deleteContent leaves another user's comments and likes alone when nothing was deleted", async () => {
+  mock.method(ContentModel, "deleteOne", (async () => ({ deletedCount: 0 })) as never);
+  const comments = mock.method(ContentCommentModel, "deleteMany", (async () => ({})) as never);
+  const likes = mock.method(ContentLikeModel, "deleteMany", (async () => ({})) as never);
+  await as(request(app).delete(`/api/v1/deleteContent?id=${newId()}`));
+  assert.equal(comments.mock.callCount() + likes.mock.callCount(), 0);
 });

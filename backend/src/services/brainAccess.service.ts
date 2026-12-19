@@ -1,6 +1,7 @@
 import { Request } from "express";
 import { getUserIdFromToken } from "../middleware/auth";
 import { LinkModel } from "../models";
+import type { ChatAudience } from "../models/chatMessage.model";
 import { AppError } from "../utils/AppError";
 
 /**
@@ -27,3 +28,10 @@ export async function findViewableLink(req: Request, rawHash: unknown) {
 
   return { link, ownerId };
 }
+
+/**
+ * Who could read the brain's chat, likes and comments when something is written.
+ * Old links without a visibility are public.
+ */
+export const audienceOf = (link: { visibility?: unknown }): ChatAudience =>
+  link.visibility === "shared" ? "shared" : "public";
