@@ -120,3 +120,27 @@ test("GET /brain/shareable-users normalises missing displayName / avatarUrl to n
   assert.equal(res.body[0].avatarUrl, null);
   assert.ok(!("email" in res.body[0]));
 });
+
+test("GET /brain/public?name= matches every public brain with that exact name, case-insensitively", async () => {
+  const q = query([
+    { hash: "a", brainName: "Recipes" },
+    { hash: "b", brainName: "Recipes" },
+  ]);
+  const find = mock.method(BrainModel, "find", (() => q) as never);
+  const res = await request(app).get("/api/v1/brain/public").query({ name: "  a.b  " });
+  assert.equal(res.status, 200);
+  const filter = find.mock.calls[0].arguments[0] as any;
+  assert.deepEqual(filter.brainName, { $regex: "^a\\.b$", $options: "i" }); // '.' is not a wildcard
+  assert.deepEqual(filter.visibility, { $nin: ["shared", "private"] }, "still public only");
+});
+
+test("GET /brain/public?id= looks up one brain by hash, and ignores non-string values", async () => {
+  const find = mock.method(BrainModel, "find", (() => query([])) as never);
+  const res = await request(app).get("/api/v1/brain/public").query({ id: "abc123" });
+  assert.equal(res.status, 200);
+  assert.deepEqual(res.body, []);
+  assert.equal((find.mock.calls[0].arguments[0] as any).hash, "abc123");
+
+  await request(app).get("/api/v1/brain/public?id[$ne]=x");
+  assert.deepEqual((find.mock.calls[1].arguments[0] as any).hash, { $type: "string" });
+});

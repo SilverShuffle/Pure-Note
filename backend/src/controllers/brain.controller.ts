@@ -42,17 +42,25 @@ export async function listShareableUsers(req: Request, res: Response) {
   );
 }
 
-export async function listPublicBrains(_req: Request, res: Response) {
+export async function listPublicBrains(req: Request, res: Response) {
   // Private brains have no hash and shared ones are never listed. `$nin` also keeps old brains that
   // never stored a visibility (they were public). Recipient lists are never exposed.
-  res.json(
-    await BrainModel.find({
-      hash: { $type: "string" },
-      visibility: { $nin: ["shared", "private"] },
-    })
-      .select("hash brainName userId")
-      .lean(),
-  );
+  const filter: Record<string, unknown> = {
+    hash: { $type: "string" },
+    visibility: { $nin: ["shared", "private"] },
+  };
+
+  // Cast with String(): a query param can be an array or object (?id[$ne]=x).
+  const id = typeof req.query.id === "string" ? req.query.id.trim().slice(0, 64) : "";
+  const name = typeof req.query.name === "string" ? req.query.name.trim().slice(0, 80) : "";
+
+  if (id) {
+    filter.hash = id; // exact match; implies it's a string
+  } else if (name) {
+    filter.brainName = { $regex: `^${escapeRegex(name)}$`, $options: "i" };
+  }
+
+  res.json(await BrainModel.find(filter).select("hash brainName userId").lean());
 }
 
 export async function getSharedBrain(req: Request, res: Response) {

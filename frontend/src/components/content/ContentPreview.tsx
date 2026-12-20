@@ -1,7 +1,7 @@
 "use client";
 
 import { useState } from "react";
-import { Play } from "lucide-react";
+import { AlertCircle, Play } from "lucide-react";
 import type { ContentItem, ContentTypeDef } from "@/lib/contentTypes";
 import { hostname, isHttpUrl, tweetHandle, youtubeInfo } from "@/lib/embedUrls";
 import { useLinkPreview } from "@/lib/useLinkPreview";
@@ -58,6 +58,8 @@ export function ContentPreview({ item, def }: { item: ContentItem; def: ContentT
         ? hostname(link)
         : def.label;
   const body = item.description || (def.embed ? item.title : "");
+  // A plain link whose page could not be read: still saved, but say so.
+  const fetchFailed = def.type === "Link" && Boolean(link) && !item.metadata;
 
   return (
     <div
@@ -76,6 +78,11 @@ export function ContentPreview({ item, def }: { item: ContentItem; def: ContentT
       <span className="relative truncate text-xs font-medium" style={{ color: def.accent }}>
         {kicker}
       </span>
+      {fetchFailed && (
+        <span className="relative mt-1 inline-flex w-fit items-center gap-1 rounded-full bg-surface/80 px-2 py-0.5 text-xs text-ink-soft">
+          <AlertCircle className="size-3" /> Couldn&apos;t fetch details
+        </span>
+      )}
       {body ? (
         <p className="relative mt-2 line-clamp-4 whitespace-pre-wrap text-[15px] leading-snug text-ink">
           {body}

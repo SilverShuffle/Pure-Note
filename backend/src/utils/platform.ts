@@ -13,6 +13,30 @@ const HOSTS: Array<[string, string[]]> = [
   ],
 ];
 
+const HAS_SCHEME = /^[a-z][a-z\d+.-]*:/i;
+const HOST_PORT = /^[^\s/?#:]+:\d+(?:[/?#]|$)/; // "example.com:8080/x" is a host, not a scheme
+
+/** "youtube.com/x" → "https://youtube.com/x". Other schemes (javascript:, ftp:) stay as typed and get rejected later. */
+export function withProtocol(raw: string): string {
+  const link = raw.trim();
+  if (!link) return "";
+  if (link.startsWith("//")) return `https:${link}`;
+  if (HAS_SCHEME.test(link) && !HOST_PORT.test(link)) return link;
+  return `https://${link}`;
+}
+
+/** The platform of a link, "Link" for any other web address, or null when it isn't a web address at all. */
+export function resolveLinkType(link: string): ContentType | null {
+  const platform = detectContentType(link);
+  if (platform) return platform;
+  try {
+    const url = new URL(link);
+    return /^https?:$/.test(url.protocol) && url.hostname.includes(".") ? "Link" : null;
+  } catch {
+    return null;
+  }
+}
+
 /** Platform of a link, or null when it isn't a supported one. */
 export function detectContentType(link: string): ContentType | null {
   try {
