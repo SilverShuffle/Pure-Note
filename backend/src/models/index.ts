@@ -2,7 +2,7 @@ export { UserModel } from "./user.model";
 export { ContentModel } from "./content.model";
 export { CollectionModel } from "./collection.model";
 export { ContentChunkModel } from "./contentChunk.model";
-export { LinkModel } from "./link.model";
+export { BrainModel } from "./brain.model";
 export { ChatMessageModel } from "./chatMessage.model";
 export { ContentLikeModel } from "./contentLike.model";
 export { ContentCommentModel } from "./contentComment.model";

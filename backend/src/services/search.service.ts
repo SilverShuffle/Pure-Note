@@ -1,30 +1,23 @@
-import { Request } from "express";
-import { Types } from "mongoose";
-import { getUserIdFromToken } from "../middleware/auth";
 import { ContentModel } from "../models";
-import { findViewableLink } from "./brainAccess.service";
+import type { BrainScope } from "./brainAccess.service";
 import { searchChunks } from "./vector.service";
-import { AppError } from "../utils/AppError";
 import { escapeRegex } from "../utils/escapeRegex";
 
 const REGEX_MATCH_SCORE = 0.5;
 
-export async function resolveTargetUserId(req: Request, rawHash?: unknown): Promise<string> {
-  const hash = String(rawHash ?? "").trim();
-  // Enforces "shared" brain permissions for both search and Ask AI.
-  if (hash) return (await findViewableLink(req, hash)).ownerId;
-  const userId = getUserIdFromToken(req.headers.authorization);
-  if (!userId) throw new AppError(401, "Unauthorized");
-  return userId;
-}
+/** Never sent to clients. */
+export const HIDDEN_FIELDS = "-embedding -dedupeKey";
 
-export async function searchContent(userId: Types.ObjectId, term: string, limit: number) {
+/** Search never leaves one brain: `scope` comes from `resolveBrainScope`, which checks who may read it. */
+export async function searchContent(scope: BrainScope, term: string, limit: number) {
+  const { userId, brainId } = scope;
   // 1. Semantic search over chunks - needs the "chunk_vector" index on contentchunks
-  const hits = await searchChunks(userId, term, 3);
+  const hits = await searchChunks(scope, term, 3);
   const docs = await ContentModel.find({
     _id: { $in: hits.map((h) => h.contentId) },
     userId,
-  }).select("-embedding");
+    brainId,
+  }).select(HIDDEN_FIELDS);
   const byId = new Map(docs.map((d) => [d._id.toString(), d]));
   const vectorResults = hits.flatMap((hit) => {
     const doc = byId.get(hit.contentId.toString());
@@ -35,13 +28,14 @@ export async function searchContent(userId: Types.ObjectId, term: string, limit:
   const pattern = escapeRegex(term);
   const regexResults = await ContentModel.find({
     userId,
+    brainId,
     $or: [
       { title: { $regex: pattern, $options: "i" } },
       { description: { $regex: pattern, $options: "i" } },
       { "metadata.description": { $regex: pattern, $options: "i" } },
     ],
   })
-    .select("-embedding")
+    .select(HIDDEN_FIELDS)
     .limit(20);
 
   // 3. Merge - vector results win on duplicates

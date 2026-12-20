@@ -1,6 +1,6 @@
 import { Request, Response } from "express";
-import { Types } from "mongoose";
-import { resolveTargetUserId, searchContent } from "../services/search.service";
+import { resolveBrainScope } from "../services/brainAccess.service";
+import { searchContent } from "../services/search.service";
 import { findByIds, findByIntent } from "../services/library.service";
 import { groqChat } from "../services/llm.service";
 import { buildRagMessages } from "../services/prompt.builder";
@@ -20,17 +20,18 @@ function readHistory(raw: unknown) {
 export async function ask(req: Request, res: Response) {
   const query = sanitizeQuery(req.body?.query);
   const userKey = readUserKey(req.header("x-groq-api-key"));
-  const userId = new Types.ObjectId(await resolveTargetUserId(req, req.body?.hash));
+  const scope = await resolveBrainScope(req, { hash: req.body?.hash, brainId: req.body?.brainId });
   const history = readHistory(req.body?.history);
 
-  let found: Record<string, unknown>[] | null = await findByIntent(userId, query);
+  let found: Record<string, unknown>[] | null = await findByIntent(scope, query);
   if (!found && FOLLOW_UP.test(query)) {
-    const previous = await findByIds(userId, req.body?.contextIds);
+    const previous = await findByIds(scope, req.body?.contextIds);
     if (previous.length) found = previous;
   }
-  const results = (found ?? (await searchContent(userId, query, 5))).map((r) => {
+  const results = (found ?? (await searchContent(scope, query, 5))).map((r) => {
     const item = { ...r };
     delete item.embedding;
+    delete item.dedupeKey;
     return item;
   });
 

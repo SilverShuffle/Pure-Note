@@ -4,14 +4,8 @@ import assert from "node:assert/strict";
 import { afterEach, mock, test } from "node:test";
 import request from "supertest";
 import { app } from "../../src/app";
-import {
-  ChatMessageModel,
-  ContentCommentModel,
-  ContentLikeModel,
-  ContentModel,
-  LinkModel,
-  UserModel,
-} from "../../src/models";
+import { BrainModel, ContentModel, UserModel } from "../../src/models";
+import { brainDoc, stubBrains } from "../helpers/fakeBrains";
 import { newId, query, tokenFor } from "../helpers/http";
 
 afterEach(() => mock.restoreAll());
@@ -20,175 +14,35 @@ const [owner, friend, stranger] = [newId(), newId(), newId()];
 const as = (id: unknown, r: request.Test) =>
   r.set("Authorization", `Bearer ${tokenFor(id as string)}`);
 
-// ---------- POST /brain/share ----------
-
-function stubShare(existingUsers = Infinity) {
-  const updateOne = mock.method(LinkModel, "updateOne", (async () => ({})) as never);
-  mock.method(UserModel, "countDocuments", (async ({ _id }: any) =>
-    Math.min(_id.$in.length, existingUsers)) as never);
-  mock.method(LinkModel, "findOne", (() =>
-    query({ visibility: "shared", hash: "h", brainName: "B", sharedWith: [] })) as never);
-  return updateOne;
-}
-const share = (body: object) => as(owner, request(app).post("/api/v1/brain/share")).send(body);
-const ids = (n: number) => Array.from({ length: n }, () => newId().toString());
-
-test("POST /brain/share rejects invalid input with 400 and writes nothing", async () => {
-  const updateOne = stubShare();
-  const cases: [string, object][] = [
-    ["no name", { visibility: "public" }],
-    ["blank name", { brainName: "   ", visibility: "public" }],
-    ["name over 80 chars", { brainName: "n".repeat(81), visibility: "public" }],
-    [
-      "'private' is not a stored visibility (use DELETE /unshare)",
-      { brainName: "B", visibility: "private" },
-    ],
-    ["missing visibility", { brainName: "B" }],
-    ["shared with nobody", { brainName: "B", visibility: "shared", sharedWith: [] }],
-    [
-      "shared with only yourself",
-      { brainName: "B", visibility: "shared", sharedWith: [owner.toString()] },
-    ],
-    ["malformed user id", { brainName: "B", visibility: "shared", sharedWith: ["nope"] }],
-    [
-      "NoSQL operator instead of an id",
-      { brainName: "B", visibility: "shared", sharedWith: [{ $ne: null }] },
-    ],
-    ["101 recipients", { brainName: "B", visibility: "shared", sharedWith: ids(101) }],
-  ];
-  for (const [name, body] of cases) assert.equal((await share(body)).status, 400, name);
-  assert.equal(updateOne.mock.callCount(), 0);
-});
-
-test("POST /brain/share rejects recipients that don't exist", async () => {
-  const updateOne = stubShare(0);
-  const res = await share({
-    brainName: "B",
-    visibility: "shared",
-    sharedWith: [friend.toString()],
-  });
-  assert.equal(res.status, 400);
-  assert.match(res.body.message, /no longer exist/);
-  assert.equal(updateOne.mock.callCount(), 0);
-});
-
-test("POST /brain/share (shared): de-duplicates recipients, removes the owner, keeps the same hash", async () => {
-  const updateOne = stubShare();
-  const res = await share({
-    brainName: "  My Brain ",
-    visibility: "shared",
-    sharedWith: [friend.toString(), friend.toString(), owner.toString()],
-  });
-  assert.equal(res.status, 200);
-  const [filter, update, options] = updateOne.mock.calls[0].arguments as any[];
-  assert.deepEqual(filter, { userId: owner.toString() });
-  assert.deepEqual(update.$set, {
-    brainName: "My Brain",
-    visibility: "shared",
-    sharedWith: [friend.toString()],
-  });
-  assert.ok(
-    update.$setOnInsert.hash,
-    "hash only generated on first creation, so existing links keep working",
-  );
-  assert.equal(options.upsert, true);
-});
-
-test("POST /brain/share (public) ignores any sharedWith list", async () => {
-  const updateOne = stubShare();
-  await share({ brainName: "B", visibility: "public", sharedWith: [friend.toString()] });
-  assert.deepEqual((updateOne.mock.calls[0].arguments[1] as any).$set.sharedWith, []);
-});
-
-/** Stubs the three collections that hold what people did in a brain, and records what gets removed. */
-function stubActivityPurge() {
-  const stub = (model: { deleteMany: unknown }) =>
-    mock.method(model as typeof ChatMessageModel, "deleteMany", (async () => ({})) as never);
-  return {
-    chat: stub(ChatMessageModel),
-    comments: stub(ContentCommentModel),
-    likes: stub(ContentLikeModel),
-  };
-}
-
-test("DELETE /brain/unshare removes only the caller's link and everything said in it", async () => {
-  const brainId = newId();
-  const find = mock.method(LinkModel, "findOne", (() => query({ _id: brainId })) as never);
-  const del = mock.method(LinkModel, "deleteOne", (async () => ({})) as never);
-  const purged = stubActivityPurge();
-
-  const res = await as(owner, request(app).delete("/api/v1/brain/unshare"));
-  assert.equal(res.status, 200);
-  assert.deepEqual(find.mock.calls[0].arguments[0], { userId: owner.toString() });
-  assert.deepEqual(del.mock.calls[0].arguments[0], { userId: owner.toString() });
-  for (const stub of Object.values(purged))
-    assert.deepEqual(stub.mock.calls[0].arguments[0], { brainId }, "whole room, any audience");
-});
-
-test("DELETE /brain/unshare with no link leaves nothing to purge", async () => {
-  mock.method(LinkModel, "findOne", (() => query(null)) as never);
-  mock.method(LinkModel, "deleteOne", (async () => ({})) as never);
-  const purged = stubActivityPurge();
-  assert.equal((await as(owner, request(app).delete("/api/v1/brain/unshare"))).status, 200);
-  assert.equal(purged.chat.mock.callCount(), 0);
-});
-
-test("POST /brain/share: going back to 'shared' starts a clean slate for the shared audience only", async () => {
-  const brainId = newId();
-  const withExisting = (existing: object | null) => {
-    mock.restoreAll();
-    mock.method(LinkModel, "updateOne", (async () => ({})) as never);
-    mock.method(UserModel, "countDocuments", (async ({ _id }: any) => _id.$in.length) as never);
-    mock.method(LinkModel, "findOne", (() => query(existing)) as never);
-    return stubActivityPurge();
-  };
-  const toShared = { brainName: "B", visibility: "shared", sharedWith: [friend.toString()] };
-
-  // public -> shared: what an earlier group said privately must not reach the new group.
-  let purged = withExisting({ _id: brainId, visibility: "public" });
-  assert.equal((await share(toShared)).status, 200);
-  for (const stub of Object.values(purged))
-    assert.deepEqual(stub.mock.calls[0].arguments[0], { brainId, audience: "shared" });
-
-  // links from before visibility existed count as public
-  purged = withExisting({ _id: brainId });
-  await share(toShared);
-  assert.equal(purged.chat.mock.callCount(), 1);
-
-  // shared -> shared (e.g. adding a person) keeps the conversation
-  purged = withExisting({ _id: brainId, visibility: "shared" });
-  await share(toShared);
-  assert.equal(purged.chat.mock.callCount(), 0);
-
-  // shared -> public and a brand-new link purge nothing
-  purged = withExisting({ _id: brainId, visibility: "shared" });
-  await share({ brainName: "B", visibility: "public" });
-  assert.equal(purged.chat.mock.callCount(), 0);
-  purged = withExisting(null);
-  await share(toShared);
-  assert.equal(purged.chat.mock.callCount(), 0);
-});
-
 // ---------- GET /brain/public ----------
 
-test("GET /brain/public never lists shared brains or their recipients", async () => {
+test("GET /brain/public lists only public brains: never shared or private ones, never recipients", async () => {
   const q = query([{ hash: "p", brainName: "Public one" }]);
-  const find = mock.method(LinkModel, "find", (() => q) as never);
+  const find = mock.method(BrainModel, "find", (() => q) as never);
   const res = await request(app).get("/api/v1/brain/public");
   assert.equal(res.status, 200);
-  assert.deepEqual(find.mock.calls[0].arguments[0], { visibility: { $ne: "shared" } });
+  assert.deepEqual(find.mock.calls[0].arguments[0], {
+    hash: { $type: "string" },
+    visibility: { $nin: ["shared", "private"] },
+  });
   assert.ok(!String(q.calls.select[0]).includes("sharedWith"));
 });
 
 // ---------- GET /brain/:hash (who may open which brain) ----------
 
 test("GET /brain/:hash enforces public / shared / owner rules over HTTP", async () => {
-  const links: Record<string, any> = {
-    pub: { hash: "pub", userId: owner, brainName: "P", visibility: "public", sharedWith: [] },
-    legacy: { hash: "legacy", userId: owner, brainName: "L", sharedWith: [] },
-    sh: { hash: "sh", userId: owner, brainName: "S", visibility: "shared", sharedWith: [friend] },
-  };
-  mock.method(LinkModel, "findOne", (({ hash }: any) => query(links[hash] ?? null)) as never);
+  const pub = brainDoc({ userId: owner, hash: "pub", brainName: "P", visibility: "public" });
+  const legacy = brainDoc({ userId: owner, hash: "legacy", brainName: "L" });
+  delete legacy.visibility; // a share link from before visibility existed
+  const sh = brainDoc({
+    userId: owner,
+    hash: "sh",
+    brainName: "S",
+    visibility: "shared",
+    sharedWith: [friend],
+  });
+  const priv = brainDoc({ userId: owner, hash: "priv", brainName: "X", visibility: "private" });
+  stubBrains([pub, legacy, sh, priv]);
   mock.method(ContentModel, "find", (() => query([{ title: "secret note" }])) as never);
 
   const get = (hash: string, who?: unknown) => {
@@ -197,16 +51,13 @@ test("GET /brain/:hash enforces public / shared / owner rules over HTTP", async 
   };
 
   assert.equal((await get("pub")).status, 200);
-  assert.equal(
-    (await get("legacy")).status,
-    200,
-    "links from before visibility existed stay public",
-  );
+  assert.equal((await get("legacy")).status, 200, "old links stay public");
   assert.equal((await get("sh")).status, 401, "anonymous");
   assert.equal((await get("sh", stranger)).status, 403, "logged in but not invited");
   assert.equal((await get("sh", friend)).status, 200, "invited");
   assert.equal((await get("sh", owner)).status, 200, "owner");
   assert.equal((await get("missing")).status, 404);
+  assert.equal((await get("priv", owner)).status, 404, "private brains can't be opened by link");
 
   const blocked = await get("sh", stranger);
   assert.ok(
@@ -216,6 +67,22 @@ test("GET /brain/:hash enforces public / shared / owner rules over HTTP", async 
   const ok = await get("sh", friend);
   assert.equal(ok.body.visibility, "shared");
   assert.equal(ok.body.content[0].title, "secret note");
+});
+
+test("GET /brain/:hash returns only the items of THAT brain, without internal fields", async () => {
+  const [first, second] = [
+    brainDoc({ userId: owner, hash: "one", visibility: "public", isDefault: true }),
+    brainDoc({ userId: owner, hash: "two", visibility: "public" }),
+  ];
+  stubBrains([first, second]);
+  const q = query([{ title: "in two" }]);
+  const find = mock.method(ContentModel, "find", (() => q) as never);
+
+  const res = await request(app).get("/api/v1/brain/two");
+  assert.equal(res.status, 200);
+  assert.deepEqual(find.mock.calls[0].arguments[0], { brainId: second._id });
+  assert.equal(q.calls.select[0], "-embedding -dedupeKey");
+  assert.equal(res.body.brainName, second.brainName);
 });
 
 // ---------- GET /brain/shareable-users ----------

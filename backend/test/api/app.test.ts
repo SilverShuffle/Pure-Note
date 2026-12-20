@@ -23,9 +23,15 @@ const PRIVATE_ROUTES: [method: "get" | "post" | "put" | "delete", path: string][
   ["post", "/api/v1/content"],
   ["put", "/api/v1/content/64b7f0f0f0f0f0f0f0f0f0f0"],
   ["delete", "/api/v1/deleteContent?id=64b7f0f0f0f0f0f0f0f0f0f0"],
-  ["get", "/api/v1/brain/public_OR_private"],
-  ["post", "/api/v1/brain/share"],
-  ["delete", "/api/v1/brain/unshare"],
+  ["get", "/api/v1/collections"],
+  ["post", "/api/v1/collections"],
+  ["get", "/api/v1/brains"],
+  ["post", "/api/v1/brains"],
+  ["put", "/api/v1/brains/64b7f0f0f0f0f0f0f0f0f0f0"],
+  ["delete", "/api/v1/brains/64b7f0f0f0f0f0f0f0f0f0f0"],
+  ["get", "/api/v1/brains/64b7f0f0f0f0f0f0f0f0f0f0/share"],
+  ["post", "/api/v1/brains/64b7f0f0f0f0f0f0f0f0f0f0/share"],
+  ["delete", "/api/v1/brains/64b7f0f0f0f0f0f0f0f0f0f0/share"],
   ["get", "/api/v1/brain/shareable-users"],
 ];
 

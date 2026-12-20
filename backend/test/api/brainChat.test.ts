@@ -4,7 +4,7 @@ import assert from "node:assert/strict";
 import { afterEach, mock, test } from "node:test";
 import request from "supertest";
 import { app } from "../../src/app";
-import { ChatMessageModel, LinkModel, UserModel } from "../../src/models";
+import { ChatMessageModel, BrainModel, UserModel } from "../../src/models";
 import { newId, query, tokenFor } from "../helpers/http";
 
 afterEach(() => mock.restoreAll());
@@ -42,7 +42,7 @@ const links: Record<string, any> = {
   },
 };
 const stubLinks = () =>
-  mock.method(LinkModel, "findOne", (({ hash }: any) => query(links[hash] ?? null)) as never);
+  mock.method(BrainModel, "findOne", (({ hash }: any) => query(links[hash] ?? null)) as never);
 
 const row = (text: string, by: unknown, name = "sam") => ({
   _id: newId(),

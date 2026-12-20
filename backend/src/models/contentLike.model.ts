@@ -2,14 +2,14 @@ import mongoose, { model, Schema } from "mongoose";
 import { CHAT_AUDIENCES } from "./chatMessage.model";
 
 /**
- * One person's like on one item of a brain. The brain is the link (`brainId`).
+ * One person's like on one item of a brain. The brain is `brainId`.
  *
  * `audience` works like it does for chat messages: it records who could see the brain when the like
  * was given, and readers only count likes whose audience matches the brain's current visibility.
  */
 const contentLikeSchema = new Schema(
   {
-    brainId: { type: mongoose.Types.ObjectId, ref: "Links", required: true },
+    brainId: { type: mongoose.Types.ObjectId, ref: "Brain", required: true },
     contentId: { type: mongoose.Types.ObjectId, ref: "Content", required: true },
     audience: { type: String, enum: CHAT_AUDIENCES, required: true },
     userId: { type: mongoose.Types.ObjectId, ref: "User", required: true },

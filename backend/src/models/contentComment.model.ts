@@ -9,7 +9,7 @@ export const MAX_COMMENT_TEXT = 500;
  */
 const contentCommentSchema = new Schema(
   {
-    brainId: { type: mongoose.Types.ObjectId, ref: "Links", required: true },
+    brainId: { type: mongoose.Types.ObjectId, ref: "Brain", required: true },
     contentId: { type: mongoose.Types.ObjectId, ref: "Content", required: true },
     audience: { type: String, enum: CHAT_AUDIENCES, required: true },
     userId: { type: mongoose.Types.ObjectId, ref: "User", required: true },

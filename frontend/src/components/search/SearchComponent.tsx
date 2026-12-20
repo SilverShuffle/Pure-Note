@@ -20,12 +20,15 @@ interface SearchComponentProps {
   onSearchResults: (results: SearchResult[]) => void;
   onClearSearch: () => void;
   hash?: string;
+  /** One of the signed-in user's own brains. Ignored when `hash` is set. */
+  brainId?: string;
 }
 
 export const SearchComponent: React.FC<SearchComponentProps> = ({
   onSearchResults,
   onClearSearch,
   hash = "",
+  brainId = "",
 }) => {
   const [query, setQuery] = useState("");
   const [results, setResults] = useState<SearchResult[]>([]);
@@ -62,7 +65,9 @@ export const SearchComponent: React.FC<SearchComponentProps> = ({
         if (hash && hash.trim() !== "") {
           queryUrl = `${API_BASE}/search?q=${encodeURIComponent(q)}&hash=${hash}&limit=10`;
         } else {
-          queryUrl = `${API_BASE}/search?q=${encodeURIComponent(q)}&limit=10`;
+          queryUrl = `${API_BASE}/search?q=${encodeURIComponent(q)}&limit=10${
+            brainId ? `&brainId=${encodeURIComponent(brainId)}` : ""
+          }`;
         }
         const resp = await fetch(queryUrl, {
           headers: {
@@ -80,7 +85,7 @@ export const SearchComponent: React.FC<SearchComponentProps> = ({
         setIsSearching(false);
       }
     }, 300),
-    [token, onSearchResults, onClearSearch],
+    [token, hash, brainId, onSearchResults, onClearSearch],
   );
 
   const handleChange = (e: React.ChangeEvent<HTMLInputElement>) => {

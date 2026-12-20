@@ -9,13 +9,16 @@ export const RESERVED_COLLECTION_NAME = "general";
 const collectionSchema = new Schema(
   {
     name: { type: String, required: true, trim: true, maxlength: 50 },
-    /** Lower-cased name, so names stay unique per user regardless of case. */
+    /** Lower-cased name, so names stay unique per brain regardless of case. */
     nameKey: { type: String, required: true },
     userId: { type: mongoose.Types.ObjectId, ref: "User", required: true },
+    /** Collections belong to one brain; the same name can exist in two brains. */
+    brainId: { type: mongoose.Types.ObjectId, ref: "Brain", required: true },
   },
   { timestamps: true },
 );
 
-collectionSchema.index({ userId: 1, nameKey: 1 }, { unique: true });
+collectionSchema.index({ brainId: 1, nameKey: 1 }, { unique: true });
+collectionSchema.index({ userId: 1 });
 
 export const CollectionModel = model("Collection", collectionSchema);

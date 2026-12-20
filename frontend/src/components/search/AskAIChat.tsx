@@ -31,7 +31,7 @@ function Answer({ text }: { text: string }) {
   });
 }
 
-export default function AskAIChat({ hash }: { hash?: string }) {
+export default function AskAIChat({ hash, brainId }: { hash?: string; brainId?: string }) {
   const [open, setOpen] = useState(false);
   const [messages, setMessages] = useState<Message[]>([]);
   const [input, setInput] = useState("");
@@ -78,6 +78,7 @@ export default function AskAIChat({ hash }: { hash?: string }) {
         body: JSON.stringify({
           query,
           hash: hash || undefined,
+          brainId: hash ? undefined : brainId || undefined,
           history: past.slice(-6).map(({ role, text }) => ({ role, text })),
           contextIds: last?.sources?.map((s) => (s as { _id?: string })._id),
         }),

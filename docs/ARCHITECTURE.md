@@ -32,15 +32,17 @@ types/               Express type augmentation (req.userId)
 
 ### Data model
 
-| Collection           | Key fields                                                    | Notes                                                          |
-| -------------------- | ------------------------------------------------------------- | -------------------------------------------------------------- |
-| `users`              | `username` (unique), `email` (unique), `password` (bcrypt)    |                                                                |
-| `contents`           | `title`, `link`, `type`, `description`, `userId`, `embedding` | `embedding` (384 floats) is generated in a `pre("save")` hook  |
-| `links`              | `hash` (unique), `userId` (unique), `brainName`               | Existence of a link = the user's brain is public. One per user |
-| `chatmessages`       | `brainId` (the link), `audience`, `userId`, `text`            | Brain chat. `links.chatEnabled` switches it on per brain       |
-| `contentcomments`    | `brainId`, `contentId`, `audience`, `userId`, `text`          | Comments on items of a brain. Same switch and audience rules   |
-| `contentlikes`       | `brainId`, `contentId`, `audience`, `userId`                  | One like per person per item (unique index)                    |
-| `emailverifications` | `email`, `otp`, `purpose`, `expiresAt`                        | TTL index deletes expired codes automatically                  |
+| Collection           | Key fields                                                                                        | Notes                                                                      |
+| -------------------- | ------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------- |
+| `users`              | `username` (unique), `email` (unique), `password` (bcrypt)                                        |                                                                            |
+| `contents`           | `title`, `link`, `type`, `description`, `userId`, `brainId`, `dedupeKey`                          | `dedupeKey` (canonical link, or hash of a note's text) is unique per brain |
+| `links` (`Brain`)    | `userId`, `brainName`, `visibility`, `hash` (unique, only when shared), `sharedWith`, `isDefault` | A brain. Many per user; one is the default. Private brains have no hash    |
+| `collections`        | `name`, `nameKey`, `userId`, `brainId`                                                            | Unique per brain (`brainId` + `nameKey`)                                   |
+| `contentchunks`      | `contentId`, `userId`, `brainId`, `text`, `embedding`                                             | Search chunks. Vector search filters on `userId` and `brainId`             |
+| `chatmessages`       | `brainId`, `audience`, `userId`, `text`                                                           | Brain chat. `chatEnabled` switches it on per brain                         |
+| `contentcomments`    | `brainId`, `contentId`, `audience`, `userId`, `text`                                              | Comments on items of a brain. Same switch and audience rules               |
+| `contentlikes`       | `brainId`, `contentId`, `audience`, `userId`                                                      | One like per person per item (unique index)                                |
+| `emailverifications` | `email`, `otp`, `purpose`, `expiresAt`                                                            | TTL index deletes expired codes automatically                              |
 
 ### Authentication & verification flows
 
@@ -64,7 +66,7 @@ The `verificationToken` is what proves the email was verified; `signup` and `for
 
 ### Search
 
-`GET /search?q=...` (authenticated, or `&hash=` for a public brain):
+`GET /search?q=...` (authenticated: `&brainId=` for one of your brains, default brain without it; or `&hash=` for a shared brain). Search never leaves one brain:
 
 1. Embed the query.
 2. Vector search via Atlas Search `knnBeta` on `contents.embedding`.

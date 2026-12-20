@@ -40,24 +40,55 @@ All paths are under `/api/v1/auth`. "Auth" means the usual `Authorization: <jwt>
 
 ## Content (private)
 
-| Method | Path             | Body / Query                          | Response               |
-| ------ | ---------------- | ------------------------------------- | ---------------------- |
-| POST   | `/content`       | `{ title?, link, type, description }` | `{ message }`          |
-| GET    | `/contents`      | —                                     | array of content items |
-| DELETE | `/deleteContent` | `?id=<contentId>`                     | `{ message }`          |
+| Method | Path             | Body / Query                                                | Response                   |
+| ------ | ---------------- | ----------------------------------------------------------- | -------------------------- |
+| POST   | `/content`       | `{ title?, link?, description?, collectionIds?, brainId? }` | `201 { message, id }`      |
+| PUT    | `/content/:id`   | same body (`brainId` is ignored: items stay in their brain) | `{ message, content }`     |
+| GET    | `/contents`      | `?brainId=` (default brain when omitted)                    | array of the brain's items |
+| DELETE | `/deleteContent` | `?id=<contentId>`                                           | `{ message }`              |
 
-`type` is one of `Youtube`, `Twitter`, `Instagram`, `Notes`, `Link`, `Music`.
+The type comes from the link (no link = a note). `brainId` must be one of your brains (`404` otherwise, `400` if malformed).
+
+**No duplicates:** a brain never holds the same thing twice. Links are compared in canonical form (tracking parameters, `#fragment`, `www.`/`m.`, trailing slash and query order are ignored; every form of one YouTube video counts as the same), notes by title and text (ignoring case and extra spaces). A repeat gets `409 { message }`, on create and on edit. The same link or note may exist in two different brains.
+
+## Collections (private)
+
+Collections belong to one brain; names are unique per brain.
+
+| Method | Path               | Body / Query         | Response             |
+| ------ | ------------------ | -------------------- | -------------------- |
+| GET    | `/collections`     | `?brainId=`          | `[{ _id, name }]`    |
+| POST   | `/collections`     | `{ name, brainId? }` | `201 { collection }` |
+| PUT    | `/collections/:id` | `{ name }`           | `{ collection }`     |
+| DELETE | `/collections/:id` | —                    | `{ message }`        |
+
+## Brains (private)
+
+An account has up to 20 brains. Each has its own content, collections, search, chat and sharing. One is the default (used when a request names no brain); a new account, or an account from before brains existed, gets one automatically. Brains start private.
+
+| Method | Path                | Body                                                            | Response                                                                                                                                                                |
+| ------ | ------------------- | --------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| GET    | `/brains`           | —                                                               | `[{ _id, brainName, type, hash, chatEnabled, isDefault, itemCount }]`, default first                                                                                    |
+| POST   | `/brains`           | `{ brainName }` (1-80 chars)                                    | `201 { brain }` (private, empty)                                                                                                                                        |
+| PUT    | `/brains/:id`       | `{ brainName }`                                                 | `{ brain }`                                                                                                                                                             |
+| DELETE | `/brains/:id`       | —                                                               | Deletes the brain and all its content, collections, chat, likes, comments. The last brain can't be deleted; deleting the default hands the role to the oldest other one |
+| GET    | `/brains/:id/share` | —                                                               | `{ _id, brainName, type, hash, sharedWith, chatEnabled, isDefault }`                                                                                                    |
+| POST   | `/brains/:id/share` | `{ visibility: "public"\|"shared", sharedWith?, chatEnabled? }` | same as above                                                                                                                                                           |
+| DELETE | `/brains/:id/share` | —                                                               | Makes it private: its link stops working and its chat, likes and comments are deleted. Same shape as above                                                              |
+
+Someone else's brain id is `404`.
 
 ## Brain sharing
 
-| Method | Path                       | Auth            | Body                                                  | Response                                                               |
-| ------ | -------------------------- | --------------- | ----------------------------------------------------- | ---------------------------------------------------------------------- |
-| GET    | `/brain/public_OR_private` | yes             | —                                                     | `{ type: "private"\|"shared"\|"public", hash, brainName, sharedWith }` |
-| POST   | `/brain/share`             | yes             | `{ brainName, visibility, sharedWith, chatEnabled? }` | same as above, plus `chatEnabled`                                      |
-| GET    | `/brain/shareable-users`   | yes             | `?q=&limit=`                                          | `[{ _id, username, displayName, avatarUrl }]`                          |
-| DELETE | `/brain/unshare`           | yes             | —                                                     | `{ message }`                                                          |
-| GET    | `/brain/public`            | no              | —                                                     | public links only (`hash`, `brainName`, `userId`)                      |
-| GET    | `/brain/:hash`             | token if shared | —                                                     | `{ content, brainName, visibility, chatEnabled }`                      |
+Owners manage sharing per brain under `/brains/:id/share` (above). These are the viewer-side routes:
+
+| Method | Path                     | Auth            | Query        | Response                                                                    |
+| ------ | ------------------------ | --------------- | ------------ | --------------------------------------------------------------------------- |
+| GET    | `/brain/shareable-users` | yes             | `?q=&limit=` | `[{ _id, username, displayName, avatarUrl }]`                               |
+| GET    | `/brain/public`          | no              | —            | public brains only (`hash`, `brainName`, `userId`)                          |
+| GET    | `/brain/:hash`           | token if shared | —            | `{ content, brainName, visibility, chatEnabled }` (that brain's items only) |
+
+A private brain has no link, so `/brain/:hash/*` never opens one.
 
 ### Brain chat
 
@@ -90,9 +121,11 @@ Cleanup: making a brain "shared" again after it was public starts a clean slate 
 
 ## Search
 
-| Method | Path      | Auth                  | Query                                            | Response                      |
-| ------ | --------- | --------------------- | ------------------------------------------------ | ----------------------------- |
-| GET    | `/search` | token **or** `?hash=` | `q` (text), `limit` (default 10, max 50), `hash` | array of items with a `score` |
+| Method | Path      | Auth                  | Query                                                         | Response                      |
+| ------ | --------- | --------------------- | ------------------------------------------------------------- | ----------------------------- |
+| GET    | `/search` | token **or** `?hash=` | `q` (text), `limit` (default 10, max 50), `hash` or `brainId` | array of items with a `score` |
+
+Search and `POST /ai/ask` (body `{ query, hash?, brainId?, ... }`) read exactly one brain: the shared one named by `hash`, else your brain `brainId`, else your default brain.
 
 ## Utility
 

@@ -19,7 +19,9 @@ interface CreateContentModalProps {
   onSaved: (updated?: ContentItem) => void;
   /** Pass an item to edit it; omit to create a new one. */
   initial?: ContentItem | null;
-  /** The user's existing collections, newest state owned by the parent. */
+  /** The brain a new item is saved into. Editing never moves an item. */
+  brainId: string;
+  /** The brain's existing collections, newest state owned by the parent. */
   collections: Collection[];
   /** Creates a collection (POST) and adds it to the parent's list. */
   onCreateCollection: (name: string) => Promise<Collection>;
@@ -30,6 +32,7 @@ export function CreateContentModal({
   onClose,
   onSaved,
   initial,
+  brainId,
   collections,
   onCreateCollection,
 }: CreateContentModalProps) {
@@ -67,6 +70,7 @@ export function CreateContentModal({
       link: link.trim(),
       description: description.trim(),
       collectionIds,
+      brainId,
     };
     const headers = { Authorization: getToken() };
     try {
