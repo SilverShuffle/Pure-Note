@@ -1,5 +1,6 @@
 import { Types } from "mongoose";
 import { ContentModel } from "../models";
+import type { BrainScope } from "./brainAccess.service";
 
 const TYPES: [RegExp, string][] = [
   [/\bnotes?\b/i, "Notes"],
@@ -14,7 +15,7 @@ const TYPES: [RegExp, string][] = [
  * "What did I save this week?" or "Which videos have I saved?" are about dates and types,
  * which vector search can't answer. Returns null for topic questions.
  */
-export async function findByIntent(userId: Types.ObjectId, query: string) {
+export async function findByIntent({ userId, brainId }: BrainScope, query: string) {
   if (/\b(about|regarding|related to)\b/i.test(query)) return null;
   if (!/\b(i|my|saved?|added|vault)\b/i.test(query)) return null;
   const type = TYPES.find(([re]) => re.test(query))?.[1];
@@ -25,6 +26,7 @@ export async function findByIntent(userId: Types.ObjectId, query: string) {
   const find = (t?: string) =>
     ContentModel.find({
       userId,
+      brainId,
       ...(t ? { type: t } : {}),
       ...(days ? { createdAt: { $gte: new Date(Date.now() - days * 86_400_000) } } : {}),
     })
@@ -38,11 +40,11 @@ export async function findByIntent(userId: Types.ObjectId, query: string) {
 }
 
 /** Items behind the previous answer, so "tell me about the second one" works. */
-export async function findByIds(userId: Types.ObjectId, raw: unknown) {
+export async function findByIds({ userId, brainId }: BrainScope, raw: unknown) {
   const ids = (Array.isArray(raw) ? raw : [])
     .map(String)
     .filter((id) => Types.ObjectId.isValid(id))
     .slice(0, 8);
-  const docs = await ContentModel.find({ _id: { $in: ids }, userId });
+  const docs = await ContentModel.find({ _id: { $in: ids }, userId, brainId });
   return ids.flatMap((id) => docs.filter((d) => d._id.toString() === id).map((d) => d.toObject()));
 }

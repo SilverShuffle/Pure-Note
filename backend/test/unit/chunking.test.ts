@@ -66,6 +66,17 @@ test("indexContent never throws: a failed embedding must not lose the saved item
   [log, del, ins].forEach((m) => m.mock.restore());
 });
 
+test("indexContent: every chunk records the brain of its item", async () => {
+  const [user, brain] = [new Types.ObjectId(), new Types.ObjectId()];
+  const del = mock.method(ContentChunkModel, "deleteMany", async () => ({}) as never);
+  const ins = mock.method(ContentChunkModel, "insertMany", async () => [] as never);
+  await indexContent({ _id: new Types.ObjectId(), userId: user, brainId: brain, title: "t" });
+  const saved = ins.mock.calls[0].arguments[0] as { userId: unknown; brainId: unknown }[];
+  assert.equal(String(saved[0].brainId), String(brain));
+  assert.equal(String(saved[0].userId), String(user));
+  [del, ins].forEach((m) => m.mock.restore());
+});
+
 test("indexContent: a title-only item still gets one chunk, and old chunks are replaced", async () => {
   const id = new Types.ObjectId();
   const del = mock.method(ContentChunkModel, "deleteMany", async () => ({}) as never);
@@ -78,8 +89,10 @@ test("indexContent: a title-only item still gets one chunk, and old chunks are r
   [del, ins].forEach((m) => m.mock.restore());
 });
 
-test("searchChunks filters by userId (tenant isolation) and keeps the best chunk per item", async () => {
+test("searchChunks filters by owner AND brain (tenant isolation) and keeps the best chunk per item", async () => {
   const user = new Types.ObjectId();
+  const brain = new Types.ObjectId();
+  const scope = { userId: user, brainId: brain };
   const [a, b] = [new Types.ObjectId(), new Types.ObjectId()];
   const agg = mock.method(
     ContentChunkModel,
@@ -92,7 +105,7 @@ test("searchChunks filters by userId (tenant isolation) and keeps the best chunk
       ] as never,
   );
 
-  const hits = await searchChunks(user, "query", 5);
+  const hits = await searchChunks(scope, "query", 5);
 
   const stage = (agg.mock.calls[0].arguments[0] as any[])[0].$vectorSearch;
   assert.equal(
@@ -100,10 +113,15 @@ test("searchChunks filters by userId (tenant isolation) and keeps the best chunk
     String(user),
     "vector search must be scoped to the caller",
   );
+  assert.equal(
+    String(stage.filter.brainId),
+    String(brain),
+    "and to the one brain, not all the owner's brains",
+  );
   assert.deepEqual(
     hits.map((h) => h.text),
     ["best A", "only B"],
   );
-  assert.equal((await searchChunks(user, "q", 1)).length, 1, "limit is respected");
+  assert.equal((await searchChunks(scope, "q", 1)).length, 1, "limit is respected");
   agg.mock.restore();
 });

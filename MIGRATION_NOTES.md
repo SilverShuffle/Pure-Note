@@ -30,3 +30,20 @@ These were unused duplicates of `pages/`, `components/{content,layout,search}` a
 - Twitter widgets script moved from `index.html` to `app/layout.tsx` (`next/script`).
 - ESLint: `eslint-config-next`; a few stricter new rules are `warn` so existing code doesn't fail CI.
 - Docker: nginx static image → Next standalone Node server (container port 3000, mapped to 5173).
+
+---
+
+# Multiple brains per account – apply steps
+
+Brains used to be one share link per user. Now a user has many brains, each with its own content, collections, search index, chat and sharing, and the same link or note can't be saved twice in a brain.
+
+1. **Before starting the new backend**, run the migration once (it is safe to repeat):
+   ```bash
+   npm run migrate:brains -w backend
+   ```
+   It replaces the old unique indexes (they allow only one share link per user and collection names unique per user; creating a second brain fails without this), gives each user a default brain, and moves their content, search chunks and collections into it.
+   An existing share link becomes that user's default brain: same link, chat and recipients. Users without a link get a private "My Brain".
+   Existing duplicates are never deleted; the script reports them and the new check applies from now on.
+2. **Atlas Search:** edit the `chunk_vector` vector index on `contentchunks` and add `brainId` as a second `filter` field next to `userId`. Search and Ask AI filter on it and return nothing useful until the index is updated (re-indexing takes a moment).
+3. Deploy backend and frontend together: the old `/brain/share`, `/brain/unshare` and `/brain/public_OR_private` endpoints are gone (sharing is per brain under `/brains/:id/share`).
+4. Private brains have no link, and old links keep working: a link without a stored visibility still reads as public.

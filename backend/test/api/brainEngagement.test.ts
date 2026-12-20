@@ -8,7 +8,7 @@ import {
   ContentCommentModel,
   ContentLikeModel,
   ContentModel,
-  LinkModel,
+  BrainModel,
   UserModel,
 } from "../../src/models";
 import { newId, query, tokenFor } from "../helpers/http";
@@ -49,7 +49,7 @@ const links: Record<string, any> = {
   },
 };
 const stubLinks = () =>
-  mock.method(LinkModel, "findOne", (({ hash }: any) => query(links[hash] ?? null)) as never);
+  mock.method(BrainModel, "findOne", (({ hash }: any) => query(links[hash] ?? null)) as never);
 /** `exists` answers whether the item belongs to the brain's owner. */
 const stubItem = (found = true) =>
   mock.method(ContentModel, "exists", (async () => (found ? { _id: itemId } : null)) as never);

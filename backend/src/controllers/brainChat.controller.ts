@@ -3,7 +3,7 @@ import { z } from "zod";
 import { getUserIdFromToken } from "../middleware/auth";
 import { ChatMessageModel, UserModel } from "../models";
 import { MAX_CHAT_TEXT } from "../models/chatMessage.model";
-import { audienceOf, findViewableLink } from "../services/brainAccess.service";
+import { audienceOf, findViewableBrain } from "../services/brainAccess.service";
 import { AppError } from "../utils/AppError";
 import { readId } from "../utils/objectId";
 import {
@@ -24,10 +24,10 @@ const bodySchema = z.object({
     .max(MAX_CHAT_TEXT, `Messages can be up to ${MAX_CHAT_TEXT} characters`),
 });
 
-type Room = Awaited<ReturnType<typeof findViewableLink>>["link"];
+type Room = Awaited<ReturnType<typeof findViewableBrain>>["brain"];
 
-function assertChatOn(link: Room) {
-  if (link.chatEnabled !== true) throw new AppError(403, "Chat is turned off for this brain");
+function assertChatOn(brain: Room) {
+  if (brain.chatEnabled !== true) throw new AppError(403, "Chat is turned off for this brain");
 }
 
 /**
@@ -39,10 +39,10 @@ function assertChatOn(link: Room) {
  * Anyone who may view the brain may read the chat. Only logged-in viewers may post.
  */
 export async function listChat(req: Request, res: Response) {
-  const { link, ownerId } = await findViewableLink(req, req.params.shareLink);
+  const { brain, ownerId } = await findViewableBrain(req, req.params.shareLink);
   const viewerId = getUserIdFromToken(req.headers.authorization);
   const room = {
-    enabled: link.chatEnabled === true,
+    enabled: brain.chatEnabled === true,
     canPost: !!viewerId,
     viewerIsOwner: !!viewerId && viewerId === ownerId,
   };
@@ -58,7 +58,7 @@ export async function listChat(req: Request, res: Response) {
     MAX_PAGE,
   );
 
-  const filter: Record<string, unknown> = { brainId: link._id, audience: audienceOf(link) };
+  const filter: Record<string, unknown> = { brainId: brain._id, audience: audienceOf(brain) };
   if (after) filter._id = { $gt: after };
   else if (before) filter._id = { $lt: before };
 
@@ -77,16 +77,16 @@ export async function listChat(req: Request, res: Response) {
 
 /** POST /brain/:shareLink/chat  { text } - runs after `auth` and `chatLimiter`. */
 export async function postChat(req: Request, res: Response) {
-  const { link, ownerId } = await findViewableLink(req, req.params.shareLink);
-  assertChatOn(link);
+  const { brain, ownerId } = await findViewableBrain(req, req.params.shareLink);
+  assertChatOn(brain);
 
   const parsed = bodySchema.safeParse(req.body);
   if (!parsed.success)
     throw new AppError(400, parsed.error.issues[0]?.message ?? "Invalid message");
 
   const created = await ChatMessageModel.create({
-    brainId: link._id,
-    audience: audienceOf(link),
+    brainId: brain._id,
+    audience: audienceOf(brain),
     userId: req.userId,
     text: parsed.data.text,
   });
@@ -107,7 +107,7 @@ export async function postChat(req: Request, res: Response) {
 
 /** DELETE /brain/:shareLink/chat/:messageId - authors delete their own messages, the brain owner any. */
 export async function deleteChatMessage(req: Request, res: Response) {
-  const { link, ownerId } = await findViewableLink(req, req.params.shareLink);
+  const { brain, ownerId } = await findViewableBrain(req, req.params.shareLink);
   const id = readId(req.params.messageId, "message id");
   if (!id) throw new AppError(400, "Invalid message id");
 
@@ -115,7 +115,7 @@ export async function deleteChatMessage(req: Request, res: Response) {
   // One atomic query: a non-owner can only match their own message, so no existence leak.
   const { deletedCount } = await ChatMessageModel.deleteOne({
     _id: id,
-    brainId: link._id,
+    brainId: brain._id,
     ...(isOwner ? {} : { userId: req.userId }),
   });
   if (!deletedCount) throw new AppError(404, "Message not found");

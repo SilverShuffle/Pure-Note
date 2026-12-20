@@ -5,7 +5,7 @@ import assert from "node:assert/strict";
 import { afterEach, beforeEach, mock, test } from "node:test";
 import request from "supertest";
 import { app } from "../../src/app";
-import { ContentChunkModel, ContentModel, LinkModel } from "../../src/models";
+import { ContentChunkModel, ContentModel, BrainModel } from "../../src/models";
 import { newId, query, tokenFor } from "../helpers/http";
 
 const me = newId();
@@ -71,7 +71,7 @@ test("POST /ai/ask needs a login unless it targets a viewable brain", async () =
 
 test("POST /ai/ask on a shared brain is blocked for anonymous users and strangers (no leak via AI chat)", async () => {
   const owner = newId();
-  mock.method(LinkModel, "findOne", (() =>
+  mock.method(BrainModel, "findOne", (() =>
     query({ hash: "sh", userId: owner, visibility: "shared", sharedWith: [] })) as never);
   const anon = await ask({ query: "summarise", hash: "sh" }, { "x-groq-api-key": KEY });
   const stranger = await ask(

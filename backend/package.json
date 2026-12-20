@@ -11,6 +11,7 @@
     "typecheck": "tsc --noEmit",
     "lint": "eslint src",
     "migrate:auth": "tsx src/scripts/migrate-auth.ts",
+    "migrate:brains": "tsx src/scripts/migrate-brains.ts",
     "test": "tsx --test \"test/**/*.test.ts\"",
     "test:watch": "tsx --test --watch \"test/**/*.test.ts\"",
     "test:coverage": "tsx --test --experimental-test-coverage \"test/**/*.test.ts\"",

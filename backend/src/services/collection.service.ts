@@ -1,20 +1,27 @@
-import mongoose from "mongoose";
+import mongoose, { Types } from "mongoose";
 import { CollectionModel } from "../models/collection.model";
 import { AppError } from "../utils/AppError";
 
-/**
- * Validates collection ids coming from the client: well-formed, de-duplicated, and owned by the user.
- * An empty or missing list is valid and means "General".
- */
-export async function resolveCollectionIds(
-  userId: string,
-  ids: string[] | undefined,
-): Promise<string[]> {
+/** Checks the shape of collection ids from the client and removes repeats. No database access. */
+export function parseCollectionIds(ids: string[] | undefined): string[] {
   const unique = [...new Set(ids ?? [])];
   if (unique.some((id) => !mongoose.isValidObjectId(id)))
     throw new AppError(400, "Invalid collection");
-  if (unique.length === 0) return [];
-  const owned = await CollectionModel.countDocuments({ _id: { $in: unique }, userId });
-  if (owned !== unique.length) throw new AppError(400, "Collection not found");
   return unique;
+}
+
+/**
+ * Checks that every collection exists in the given brain and belongs to the user. Collections of
+ * another brain don't count, so an item can't be filed under something that isn't in its brain.
+ * An empty list is valid and means "General".
+ */
+export async function resolveCollectionIds(
+  userId: string,
+  brainId: Types.ObjectId,
+  ids: string[],
+): Promise<string[]> {
+  if (ids.length === 0) return [];
+  const found = await CollectionModel.countDocuments({ _id: { $in: ids }, userId, brainId });
+  if (found !== ids.length) throw new AppError(400, "Collection not found");
+  return ids;
 }

@@ -4,7 +4,7 @@ import { z } from "zod";
 import { getUserIdFromToken } from "../middleware/auth";
 import { ContentCommentModel, ContentLikeModel, ContentModel, UserModel } from "../models";
 import { MAX_COMMENT_TEXT } from "../models/contentComment.model";
-import { audienceOf, findViewableLink } from "../services/brainAccess.service";
+import { audienceOf, findViewableBrain } from "../services/brainAccess.service";
 import { AppError } from "../utils/AppError";
 import { readId } from "../utils/objectId";
 import {
@@ -25,20 +25,20 @@ const bodySchema = z.object({
     .max(MAX_COMMENT_TEXT, `Comments can be up to ${MAX_COMMENT_TEXT} characters`),
 });
 
-type Room = Awaited<ReturnType<typeof findViewableLink>>["link"];
+type Room = Awaited<ReturnType<typeof findViewableBrain>>["brain"];
 type Count = { _id: Types.ObjectId; n: number };
 
 /** Likes and comments are part of the same switch as the chat (`chatEnabled`). */
-function assertOn(link: Room) {
-  if (link.chatEnabled !== true)
+function assertOn(brain: Room) {
+  if (brain.chatEnabled !== true)
     throw new AppError(403, "Chat, likes and comments are turned off for this brain");
 }
 
-/** The item must belong to the brain's owner, so nobody can attach activity to someone else's content. */
-async function requireItem(link: Room, raw: unknown) {
+/** The item must be in this brain, so nobody can attach activity to content of another brain. */
+async function requireItem(brain: Room, raw: unknown) {
   const id = readId(raw, "content id");
   if (!id) throw new AppError(400, "Invalid content id");
-  if (!(await ContentModel.exists({ _id: id, userId: link.userId })))
+  if (!(await ContentModel.exists({ _id: id, brainId: brain._id })))
     throw new AppError(404, "Content not found");
   return id;
 }
@@ -51,10 +51,10 @@ const isDuplicateKey = (e: unknown) => (e as { code?: number } | null)?.code ===
  * so a board of any size needs a single request. Items nobody touched are left out.
  */
 export async function getEngagement(req: Request, res: Response) {
-  const { link, ownerId } = await findViewableLink(req, req.params.shareLink);
+  const { brain, ownerId } = await findViewableBrain(req, req.params.shareLink);
   const viewerId = getUserIdFromToken(req.headers.authorization);
   const room = {
-    enabled: link.chatEnabled === true,
+    enabled: brain.chatEnabled === true,
     canInteract: !!viewerId,
     viewerIsOwner: !!viewerId && viewerId === ownerId,
   };
@@ -63,7 +63,7 @@ export async function getEngagement(req: Request, res: Response) {
     return;
   }
 
-  const match = { brainId: link._id, audience: audienceOf(link) };
+  const match = { brainId: brain._id, audience: audienceOf(brain) };
   const group = [{ $match: match }, { $group: { _id: "$contentId", n: { $sum: 1 } } }];
   const [likeCounts, commentCounts, mine] = await Promise.all([
     ContentLikeModel.aggregate<Count>(group),
@@ -87,15 +87,15 @@ export async function getEngagement(req: Request, res: Response) {
 
 /** PUT /brain/:shareLink/content/:contentId/like - safe to repeat: the item ends up liked once. */
 export async function addLike(req: Request, res: Response) {
-  const { link } = await findViewableLink(req, req.params.shareLink);
-  assertOn(link);
-  const contentId = await requireItem(link, req.params.contentId);
-  const audience = audienceOf(link);
+  const { brain } = await findViewableBrain(req, req.params.shareLink);
+  assertOn(brain);
+  const contentId = await requireItem(brain, req.params.contentId);
+  const audience = audienceOf(brain);
 
   try {
     await ContentLikeModel.updateOne(
       { contentId, userId: req.userId, audience },
-      { $setOnInsert: { brainId: link._id } },
+      { $setOnInsert: { brainId: brain._id } },
       { upsert: true },
     );
   } catch (e) {
@@ -107,9 +107,9 @@ export async function addLike(req: Request, res: Response) {
 
 /** DELETE /brain/:shareLink/content/:contentId/like - allowed even when likes were switched off. */
 export async function removeLike(req: Request, res: Response) {
-  const { link } = await findViewableLink(req, req.params.shareLink);
-  const contentId = await requireItem(link, req.params.contentId);
-  const audience = audienceOf(link);
+  const { brain } = await findViewableBrain(req, req.params.shareLink);
+  const contentId = await requireItem(brain, req.params.contentId);
+  const audience = audienceOf(brain);
 
   await ContentLikeModel.deleteOne({ contentId, userId: req.userId, audience });
   res.json({ liked: false, likes: await ContentLikeModel.countDocuments({ contentId, audience }) });
@@ -121,10 +121,10 @@ export async function removeLike(req: Request, res: Response) {
  *   ?before=<id>  the page of comments older than <id>, newest first ("load more")
  */
 export async function listComments(req: Request, res: Response) {
-  const { link, ownerId } = await findViewableLink(req, req.params.shareLink);
+  const { brain, ownerId } = await findViewableBrain(req, req.params.shareLink);
   const viewerId = getUserIdFromToken(req.headers.authorization);
   const room = {
-    enabled: link.chatEnabled === true,
+    enabled: brain.chatEnabled === true,
     canPost: !!viewerId,
     viewerIsOwner: !!viewerId && viewerId === ownerId,
   };
@@ -133,7 +133,7 @@ export async function listComments(req: Request, res: Response) {
     return;
   }
 
-  const contentId = await requireItem(link, req.params.contentId);
+  const contentId = await requireItem(brain, req.params.contentId);
   const before = readId(req.query.before, "before");
   const limit = Math.min(
     Math.max(Math.trunc(Number(req.query.limit)) || DEFAULT_PAGE, 1),
@@ -141,9 +141,9 @@ export async function listComments(req: Request, res: Response) {
   );
 
   const filter: Record<string, unknown> = {
-    brainId: link._id,
+    brainId: brain._id,
     contentId,
-    audience: audienceOf(link),
+    audience: audienceOf(brain),
   };
   if (before) filter._id = { $lt: before };
 
@@ -162,18 +162,18 @@ export async function listComments(req: Request, res: Response) {
 
 /** POST /brain/:shareLink/content/:contentId/comments  { text } - runs after `auth` and `chatLimiter`. */
 export async function postComment(req: Request, res: Response) {
-  const { link, ownerId } = await findViewableLink(req, req.params.shareLink);
-  assertOn(link);
-  const contentId = await requireItem(link, req.params.contentId);
+  const { brain, ownerId } = await findViewableBrain(req, req.params.shareLink);
+  assertOn(brain);
+  const contentId = await requireItem(brain, req.params.contentId);
 
   const parsed = bodySchema.safeParse(req.body);
   if (!parsed.success)
     throw new AppError(400, parsed.error.issues[0]?.message ?? "Invalid comment");
 
   const created = await ContentCommentModel.create({
-    brainId: link._id,
+    brainId: brain._id,
     contentId,
-    audience: audienceOf(link),
+    audience: audienceOf(brain),
     userId: req.userId,
     text: parsed.data.text,
   });
@@ -194,7 +194,7 @@ export async function postComment(req: Request, res: Response) {
 
 /** DELETE /brain/:shareLink/content/:contentId/comments/:commentId - authors delete their own, the brain owner any. */
 export async function deleteComment(req: Request, res: Response) {
-  const { link, ownerId } = await findViewableLink(req, req.params.shareLink);
+  const { brain, ownerId } = await findViewableBrain(req, req.params.shareLink);
   const contentId = readId(req.params.contentId, "content id");
   const id = readId(req.params.commentId, "comment id");
   if (!contentId || !id) throw new AppError(400, "Invalid id");
@@ -203,7 +203,7 @@ export async function deleteComment(req: Request, res: Response) {
   // One atomic query: a non-owner can only match their own comment, so no existence leak.
   const { deletedCount } = await ContentCommentModel.deleteOne({
     _id: id,
-    brainId: link._id,
+    brainId: brain._id,
     contentId,
     ...(isOwner ? {} : { userId: req.userId }),
   });

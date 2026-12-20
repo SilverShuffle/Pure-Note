@@ -6,7 +6,7 @@ export type ChatAudience = (typeof CHAT_AUDIENCES)[number];
 export const MAX_CHAT_TEXT = 1000;
 
 /**
- * One message in a brain's chat room. The room is the brain's link (`brainId`).
+ * One message in a brain's chat room. The room is the brain (`brainId`).
  *
  * `audience` records who could read the room when the message was posted. Readers only ever see
  * messages whose audience matches the brain's current visibility, so switching a brain from
@@ -14,7 +14,7 @@ export const MAX_CHAT_TEXT = 1000;
  */
 const chatMessageSchema = new Schema(
   {
-    brainId: { type: mongoose.Types.ObjectId, ref: "Links", required: true },
+    brainId: { type: mongoose.Types.ObjectId, ref: "Brain", required: true },
     audience: { type: String, enum: CHAT_AUDIENCES, required: true },
     userId: { type: mongoose.Types.ObjectId, ref: "User", required: true },
     text: { type: String, required: true, maxlength: MAX_CHAT_TEXT },

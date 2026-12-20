@@ -8,15 +8,18 @@ export interface ShareableUser {
   avatarUrl: string | null;
 }
 
-/** Response of GET /brain/public_OR_private and POST /brain/share. */
+/** Response of GET/POST/DELETE /brains/:id/share: the sharing settings of one brain. */
 export interface ShareStatus {
+  /** The brain these settings belong to. */
+  _id: string;
   type: BrainVisibility;
   hash: string;
   brainName: string;
   /** Only filled when type is "shared". */
   sharedWith: ShareableUser[];
-  /** Whether viewers can chat in this brain. Missing on responses from older servers. */
+  /** Whether viewers can chat in this brain. */
   chatEnabled?: boolean;
+  isDefault?: boolean;
 }
 
 /** One row of GET /brain/shared-with-me. */
@@ -25,13 +28,6 @@ export interface SharedWithMeBrain {
   brainName: string;
   owner: Omit<ShareableUser, "_id"> | null;
 }
-
-export const PRIVATE_STATUS: ShareStatus = {
-  type: "private",
-  hash: "",
-  brainName: "",
-  sharedWith: [],
-};
 
 export const userLabel = (u: Pick<ShareableUser, "displayName" | "username">) =>
   u.displayName || u.username;

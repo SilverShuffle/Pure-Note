@@ -11,12 +11,7 @@ import { ShareUserPicker } from "./ShareUserPicker";
 import { API_BASE, SHARE_URL } from "../../lib/config";
 import { getToken } from "../../lib/auth";
 import { cn } from "../../lib/cn";
-import {
-  type BrainVisibility,
-  PRIVATE_STATUS,
-  type ShareableUser,
-  type ShareStatus,
-} from "../../lib/brainSharing";
+import { type BrainVisibility, type ShareableUser, type ShareStatus } from "../../lib/brainSharing";
 
 interface CreateShareModalProps {
   open: boolean;
@@ -28,7 +23,7 @@ interface CreateShareModalProps {
 }
 
 const OPTIONS: { value: BrainVisibility; label: string; icon: ReactNode; blurb: string }[] = [
-  { value: "private", label: "Private", icon: <Lock />, blurb: "Only you can see your brain." },
+  { value: "private", label: "Private", icon: <Lock />, blurb: "Only you can see this brain." },
   {
     value: "shared",
     label: "Shared",
@@ -53,7 +48,6 @@ const errorText = (e: unknown, fallback: string) =>
 export function CreateShareModal({ open, status, onCloseShare, onUpdate }: CreateShareModalProps) {
   const token = getToken();
   const [mode, setMode] = useState<BrainVisibility>(status.type);
-  const [brainName, setBrainName] = useState(status.brainName);
   const [recipients, setRecipients] = useState<ShareableUser[]>(status.sharedWith);
   // New shares start with chat on; existing ones show what is saved.
   const [chatEnabled, setChatEnabled] = useState(
@@ -63,24 +57,21 @@ export function CreateShareModal({ open, status, onCloseShare, onUpdate }: Creat
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
 
-  const name = brainName.trim();
+  const base = `${API_BASE}/brains/${status._id}/share`;
   const link = status.hash ? `${SHARE_URL}/brain/${status.hash}` : "";
   const showLink = mode !== "private" && status.type === mode;
   const active = OPTIONS.find((o) => o.value === mode)!;
 
   const unchanged =
     status.type === mode &&
-    status.brainName === name &&
     !!status.chatEnabled === chatEnabled &&
     (mode !== "shared" || sameIds(status.sharedWith, recipients));
   const missing =
     mode === "private"
       ? ""
-      : !name
-        ? "Give your brain a name."
-        : mode === "shared" && recipients.length === 0
-          ? "Pick at least one person."
-          : "";
+      : mode === "shared" && recipients.length === 0
+        ? "Pick at least one person."
+        : "";
 
   const run = async (action: () => Promise<ShareStatus>, failed: string) => {
     setSaving(true);
@@ -98,9 +89,8 @@ export function CreateShareModal({ open, status, onCloseShare, onUpdate }: Creat
   const save = () =>
     run(async () => {
       const { data } = await axios.post<ShareStatus>(
-        `${API_BASE}/brain/share`,
+        base,
         {
-          brainName: name,
           visibility: mode,
           sharedWith: mode === "shared" ? recipients.map((u) => u._id) : [],
           chatEnabled,
@@ -112,8 +102,10 @@ export function CreateShareModal({ open, status, onCloseShare, onUpdate }: Creat
 
   const makePrivate = () =>
     run(async () => {
-      await axios.delete(`${API_BASE}/brain/unshare`, { headers: { Authorization: token } });
-      return PRIVATE_STATUS;
+      const { data } = await axios.delete<ShareStatus>(base, {
+        headers: { Authorization: token },
+      });
+      return data;
     }, "Could not make your brain private");
 
   const copy = () => {
@@ -125,7 +117,12 @@ export function CreateShareModal({ open, status, onCloseShare, onUpdate }: Creat
     status.type === mode ? "Save changes" : mode === "shared" ? "Share brain" : "Make public";
 
   return (
-    <Modal open={open} onClose={onCloseShare} title="Share your brain" widthClass="max-w-lg">
+    <Modal
+      open={open}
+      onClose={onCloseShare}
+      title={`Share “${status.brainName}”`}
+      widthClass="max-w-lg"
+    >
       <div className="space-y-5">
         <div
           role="radiogroup"
@@ -154,16 +151,6 @@ export function CreateShareModal({ open, status, onCloseShare, onUpdate }: Creat
         </div>
 
         <p className="text-sm text-ink-soft">{active.blurb}</p>
-
-        {mode !== "private" && (
-          <TextField
-            label="Brain name"
-            placeholder="Enter brain name"
-            value={brainName}
-            maxLength={80}
-            onChange={(e) => setBrainName(e.target.value)}
-          />
-        )}
 
         {mode === "shared" && <ShareUserPicker selected={recipients} onChange={setRecipients} />}
 
