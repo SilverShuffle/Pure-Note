@@ -18,6 +18,16 @@ Errors look like `{ "message": "..." }`.
 
 Status codes: `400` bad input · `403` wrong credentials / missing verification · `404` unknown user · `409` duplicate user.
 
+### Your account
+
+| Method | Path           | Auth | Body                         | Success response                                                                                   |
+| ------ | -------------- | ---- | ---------------------------- | -------------------------------------------------------------------------------------------------- |
+| GET    | `/me`          | yes  | —                            | `{ username, usernameConfirmed, email, displayName, avatarUrl }`                                   |
+| PATCH  | `/me/username` | yes  | `{ username }`               | `{ username }`. One-time claim for generated usernames (Google / GitHub sign-up)                   |
+| DELETE | `/me`          | yes  | `{ confirmation: "delete" }` | `{ message }`. Permanently deletes the account and all its data, see below. `400` without the word |
+
+Deleting an account removes its brains with all content, search data, collections, chat, likes and comments; what the user wrote or liked in other people's brains; their place in other brains' "shared with" lists; and every sign-in method (linked Google / GitHub accounts, passkeys). Their username becomes available again. Existing login tokens are not revoked server-side: they stop working for anything that needs the account but stay valid until they expire.
+
 ### Google, GitHub and passkeys
 
 All paths are under `/api/v1/auth`. "Auth" means the usual `Authorization: <jwt>` header.

@@ -5,6 +5,7 @@ import { KeyRound, Lock } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useState } from "react";
+import { DeleteAccount } from "@/components/account/DeleteAccount";
 import { GithubIcon, GoogleIcon } from "@/components/auth/icons";
 import { AuthShell, authLink } from "@/components/layout/AuthShell";
 import { Button } from "@/components/ui/Button";
@@ -284,6 +285,8 @@ export default function Account() {
           }
         />
       </section>
+
+      {token && <DeleteAccount token={token} />}
     </AuthShell>
   );
 }

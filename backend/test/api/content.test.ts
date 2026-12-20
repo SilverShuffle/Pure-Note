@@ -38,8 +38,9 @@ test("POST /content validation: every bad request is a 400 and never touches the
   const cases: [string, object, RegExp][] = [
     ["empty body", {}, /Add a link, or a title/],
     ["note without description", { title: "Idea" }, /Description is required for Notes/],
-    ["unsupported website", { link: "https://example.com/article" }, /Unsupported link/],
-    ["non-http link", { link: "javascript:alert(1)" }, /Unsupported link/],
+    ["non-http link", { link: "javascript:alert(1)" }, /valid web link/],
+    ["not a url", { link: "not a url" }, /valid web link/],
+    ["single word", { link: "hello" }, /valid web link/],
     ["title over 200 chars", { title: "t".repeat(201), description: "d" }, /./],
     ["link over 2048 chars", { link: "https://youtube.com/" + "a".repeat(2100) }, /./],
     [

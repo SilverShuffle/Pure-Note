@@ -1,6 +1,7 @@
 import { Request, Response } from "express";
 import { UserModel } from "../models";
 import { isUsernameTaken } from "../services/account.service";
+import { deleteAccountData } from "../services/accountDeletion.service";
 import { AppError } from "../utils/AppError";
 import { normalizeUsername, usernameProblem } from "../utils/username";
 
@@ -50,4 +51,25 @@ export async function setUsername(req: Request, res: Response) {
     throw err;
   }
   res.json({ username });
+}
+
+/** The word a person has to type before their account is deleted (like GitHub's repo deletion). */
+export const DELETE_CONFIRMATION = "delete";
+
+/**
+ * DELETE /me { confirmation: "delete" }
+ * Permanently deletes the signed-in account and all of its data. The confirmation is checked here,
+ * not only in the UI, so a stray or scripted request can't delete anything by accident.
+ */
+export async function deleteAccount(req: Request, res: Response) {
+  const typed = typeof req.body?.confirmation === "string" ? req.body.confirmation : "";
+  if (typed.trim().toLowerCase() !== DELETE_CONFIRMATION) {
+    throw new AppError(400, `Type "${DELETE_CONFIRMATION}" to confirm`);
+  }
+
+  const user = await UserModel.findById(req.userId).select("email").lean();
+  if (!user) throw new AppError(404, "User not found");
+
+  await deleteAccountData(req.userId!, user.email);
+  res.json({ message: "Account deleted" });
 }

@@ -2,7 +2,6 @@ import { Request, Response } from "express";
 import mongoose, { type Types } from "mongoose";
 import { z } from "zod";
 import { ContentModel, type ContentType } from "../models/content.model";
-import { detectContentType, SUPPORTED } from "../utils/platform";
 import { fetchLinkMetadata, type LinkMetadata, titleFromUrl } from "../services/metadata.service";
 import { combineDescription, indexContent, removeChunks } from "../services/vector.service";
 import { parseCollectionIds, resolveCollectionIds } from "../services/collection.service";
@@ -11,11 +10,12 @@ import { resolveOwnedBrain } from "../services/brain.service";
 import { HIDDEN_FIELDS } from "../services/search.service";
 import { AppError } from "../utils/AppError";
 import { DUPLICATE_MESSAGE, dedupeKeyFor } from "../utils/dedupe";
+import { resolveLinkType, withProtocol } from "../utils/platform";
 
 const contentSchema = z
   .object({
     title: z.string().trim().max(200).optional().default(""),
-    link: z.string().trim().max(2048).optional().default(""),
+    link: z.string().trim().max(2048).optional().default("").transform(withProtocol),
     description: z.string().trim().max(10_000).optional().default(""),
     /** Optional. Omitted or empty means "General". */
     collectionIds: z.array(z.string()).max(50).optional(),
@@ -42,8 +42,8 @@ const contentSchema = z
 /** The type always comes from the link, never from the client. */
 function resolveType(link: string): ContentType {
   if (!link) return "Notes";
-  const type = detectContentType(link);
-  if (!type) throw new AppError(400, `Unsupported link. Use ${SUPPORTED}.`);
+  const type = resolveLinkType(link);
+  if (!type) throw new AppError(400, "That doesn't look like a valid web link");
   return type;
 }
 
@@ -112,7 +112,11 @@ export async function createContent(req: Request, res: Response) {
     throw e;
   }
   await indexContent(doc);
-  res.status(201).json({ message: "Content Added", id: doc._id });
+  res.status(201).json({
+    message: "Content Added",
+    id: doc._id,
+    metadataFetched: !data.link || Boolean(metadata),
+  });
 }
 
 /** GET /contents?brainId= — the items of one of the caller's brains (their default brain without `brainId`). */
