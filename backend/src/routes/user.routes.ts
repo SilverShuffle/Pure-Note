@@ -6,3 +6,4 @@ import { asyncHandler as h } from "../utils/asyncHandler";
 export const userRouter = Router();
 
 userRouter.get("/me", auth, h(ctrl.getMe));
+userRouter.patch("/me/username", auth, h(ctrl.setUsername));

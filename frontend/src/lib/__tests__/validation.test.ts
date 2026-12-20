@@ -19,6 +19,15 @@ describe("signupSchema", () => {
   });
 
   it.each([
+    ["ab", "3-30"],
+    ["has space", "3-30"],
+    ["emoji😀", "3-30"],
+    ["a".repeat(31), "3-30"],
+  ])("rejects username %s", (username, fragment) => {
+    expect(messages({ ...valid, username }).join(" ")).toContain(fragment);
+  });
+
+  it.each([
     ["Sh0rt!", "at least 8 characters"],
     ["NOLOWER1!", "lowercase"],
     ["noupper1!", "uppercase"],
