@@ -1,7 +1,8 @@
 import { z } from "zod";
+import { USERNAME_RE, USERNAME_RULE_MESSAGE } from "./username";
 
 export const signupSchema = z.object({
-  username: z.string().min(1, "Username is required"),
+  username: z.string().min(1, "Username is required").regex(USERNAME_RE, USERNAME_RULE_MESSAGE),
   email: z.string().min(1, "Email is required").email("Invalid email address"),
   password: z
     .string()

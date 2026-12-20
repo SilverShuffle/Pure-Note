@@ -7,6 +7,8 @@ import { getToken } from "@/lib/auth";
 
 export interface CurrentUser {
   username: string;
+  /** false right after a Google / GitHub sign-up, until the person confirms or changes the generated one. */
+  usernameConfirmed: boolean;
   email: string;
   displayName: string | null;
   avatarUrl: string | null;

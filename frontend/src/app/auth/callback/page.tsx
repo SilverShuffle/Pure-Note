@@ -24,9 +24,17 @@ export default function AuthCallback() {
 
     axios
       .post<{ token: string }>(`${API_BASE}/auth/exchange`, { code })
-      .then((res) => {
-        setToken(res.data.token);
-        router.replace("/userPage");
+      .then(async (res) => {
+        const token = res.data.token;
+        setToken(token);
+        // New Google / GitHub accounts get a generated username; let the person confirm or change it once.
+        const needsUsername = await axios
+          .get<{ usernameConfirmed: boolean }>(`${API_BASE}/me`, {
+            headers: { Authorization: token },
+          })
+          .then((me) => me.data.usernameConfirmed === false)
+          .catch(() => false);
+        router.replace(needsUsername ? "/choose-username" : "/userPage");
       })
       .catch(() => router.replace("/login?error=oauth_failed"));
   }, [router]);

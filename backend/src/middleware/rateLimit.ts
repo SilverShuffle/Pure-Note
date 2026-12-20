@@ -38,3 +38,10 @@ export const likeLimiter = rateLimit({
   keyGenerator: (req) => req.userId ?? "anonymous",
   message: { message: "You're liking too fast, try again shortly" },
 });
+
+/** Username availability + suggestions on the signup form. Hits the DB, so it is bounded per IP. */
+export const usernameLimiter = rateLimit({
+  ...base,
+  limit: 60,
+  message: { message: "Too many username checks, try again shortly" },
+});

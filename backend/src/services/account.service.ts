@@ -1,25 +1,48 @@
 import { IdentityModel, IdentityProvider, UserModel } from "../models";
 import { AppError } from "../utils/AppError";
+import { normalizeUsername, usernameCandidates, UsernameSeed } from "../utils/username";
 import { ProviderProfile } from "./oauth";
 
-const USERNAME_RE = /^[a-zA-Z0-9_]{3,30}$/;
+/** Case-insensitive, so "Sam" and "sam" count as the same handle (older accounts may have capitals). */
+export const isUsernameTaken = async (username: string): Promise<boolean> =>
+  Boolean(await UserModel.exists({ username }).collation({ locale: "en", strength: 2 }));
 
-/** Turns "Jane Doe!" into a valid, unused username such as "jane_doe" or "jane_doe_4821". */
-export async function uniqueUsername(hint: string): Promise<string> {
-  let base = hint
-    .toLowerCase()
-    .replace(/[^a-z0-9_]+/g, "_")
-    .replace(/^_+|_+$/g, "")
-    .slice(0, 24);
-  if (base.length < 3) base = `user_${base}`.replace(/_$/, "") || "user";
-  if (base.length < 3) base = "user";
+/**
+ * Up to `count` free usernames derived from a name / email, best first.
+ * `exclude` lets a "shuffle" button skip what the person has already seen.
+ */
+export async function suggestUsernames(
+  seed: UsernameSeed,
+  { count = 5, exclude = [] }: { count?: number; exclude?: string[] } = {},
+): Promise<string[]> {
+  const skip = new Set(exclude.map(normalizeUsername));
+  const picked: string[] = [];
 
-  for (let i = 0; i < 8; i++) {
-    const candidate = i === 0 ? base : `${base}_${Math.floor(1000 + Math.random() * 9000)}`;
-    if (USERNAME_RE.test(candidate) && !(await UserModel.exists({ username: candidate })))
-      return candidate;
+  for (let round = 0; round < 4 && picked.length < count; round++) {
+    const candidates = usernameCandidates(seed, { randomTails: 4 + round * 2 }).filter(
+      (c) => !skip.has(c) && !picked.includes(c),
+    );
+    if (!candidates.length) continue;
+    const taken = new Set(
+      (
+        await UserModel.find({ username: { $in: candidates } })
+          .collation({ locale: "en", strength: 2 })
+          .select("username")
+          .lean()
+      ).map((u) => u.username.toLowerCase()),
+    );
+    for (const c of candidates) {
+      if (!taken.has(c) && picked.length < count) picked.push(c);
+    }
   }
-  return `user_${Date.now().toString(36)}`.slice(0, 30);
+
+  if (!picked.length) picked.push(`user_${Date.now().toString(36)}`.slice(0, 30));
+  return picked;
+}
+
+/** First free username for a brand-new account (Google / GitHub sign-up). Kept for callers that need exactly one. */
+export async function uniqueUsername(hint: string, email?: string): Promise<string> {
+  return (await suggestUsernames({ name: hint, email }, { count: 1 }))[0];
 }
 
 type UserDoc = InstanceType<typeof UserModel>;
@@ -85,7 +108,9 @@ export async function resolveUserFromProvider(
     user = await UserModel.create({
       email,
       emailVerified: true,
-      username: await uniqueUsername(profile.nameHint),
+      username: await uniqueUsername(profile.nameHint, email),
+      // Auto-picked: the person is asked to confirm or change it once, right after first sign-in.
+      usernameConfirmed: false,
     });
   }
 
