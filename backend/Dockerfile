@@ -1,16 +1,21 @@
-FROM node:22-slim AS build
+FROM node:22-slim AS base
 WORKDIR /app
-COPY package.json package-lock.json* ./
-RUN npm install
-COPY tsconfig.json ./
-COPY src ./src
-RUN npm run build
+COPY package.json package-lock.json ./
+COPY backend/package.json backend/
+COPY frontend/package.json frontend/
 
-FROM node:22-slim
-WORKDIR /app
+FROM base AS build
+RUN npm ci -w backend
+COPY backend/tsconfig.json backend/
+COPY backend/src backend/src
+RUN npm run build -w backend
+
+FROM base
 ENV NODE_ENV=production
-COPY package.json package-lock.json* ./
-RUN npm install --omit=dev
-COPY --from=build /app/dist ./dist
+RUN npm ci -w backend --omit=dev && mkdir -p backend/node_modules
+RUN node -e "import('@xenova/transformers').then(t => t.pipeline('feature-extraction', 'Xenova/all-MiniLM-L6-v2'))"
+COPY --from=build /app/backend/dist backend/dist
+USER node
+WORKDIR /app/backend
 EXPOSE 3000
 CMD ["node", "dist/server.js"]
