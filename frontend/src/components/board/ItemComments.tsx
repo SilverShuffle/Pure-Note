@@ -47,6 +47,8 @@ export function ItemComments({
   const [input, setInput] = useState("");
   const [sending, setSending] = useState(false);
   const [error, setError] = useState("");
+  const [replyingTo, setReplyingTo] = useState<{ id: string; name: string } | null>(null);
+  const [reply, setReply] = useState("");
 
   const base = `${API_BASE}/brain/${hash}/content/${contentId}/comments`;
   const headers = () => ({ Authorization: getToken() || "" });
@@ -94,26 +96,46 @@ export function ItemComments({
     }
   };
 
-  const send = async () => {
-    const text = input.trim();
-    if (!text || sending) return;
+  const post = async (text: string, parentId?: string) => {
+    if (!text || sending) return false;
     setSending(true);
     setError("");
     try {
-      const { data } = await axios.post<Comment>(base, { text }, { headers: headers() });
-      setComments((c) => mergeCommentsNewestFirst(c, [data]));
+      const { data } = await axios.post<Comment>(
+        base,
+        { text, parentId },
+        { headers: headers() },
+      );
+      setComments((c) =>
+        data.parentId
+          ? c.map((x) =>
+              x._id === data.parentId ? { ...x, replies: [...(x.replies ?? []), data] } : x,
+            )
+          : mergeCommentsNewestFirst(c, [data]),
+      );
       onCountChange(1);
-      setInput("");
+      return true;
     } catch (e) {
       setError(errorText(e, "Couldn't post your comment. Try again."));
+      return false;
     } finally {
       setSending(false);
     }
   };
 
-  const remove = async (id: string) => {
+  const send = async () => {
+    if (await post(input.trim())) setInput("");
+  };
+
+  const sendReply = async () => {
+    if (!replyingTo || !(await post(reply.trim(), replyingTo.id))) return;
+    setReply("");
+    setReplyingTo(null);
+  };
+
+  const remove = async (target: Comment) => {
     try {
-      await axios.delete(`${base}/${id}`, { headers: headers() });
+      await axios.delete(`${base}/${target._id}`, { headers: headers() });
     } catch (e) {
       // Already gone (the owner removed it first): the list should match, so fall through.
       if (!(axios.isAxiosError(e) && e.response?.status === 404)) {
@@ -121,8 +143,58 @@ export function ItemComments({
         return;
       }
     }
-    setComments((c) => c.filter((x) => x._id !== id));
-    onCountChange(-1);
+    setComments((c) =>
+      c
+        .filter((x) => x._id !== target._id)
+        .map((x) => ({ ...x, replies: x.replies?.filter((r) => r._id !== target._id) })),
+    );
+    if (replyingTo?.id === target._id) setReplyingTo(null);
+    onCountChange(-(1 + (target.replies?.length ?? 0)));
+  };
+
+  const renderComment = (c: Comment) => {
+    const name = c.user ? userLabel(c.user) : "Deleted user";
+    const canDelete = c.mine || room?.viewerIsOwner;
+    return (
+      <div className="group flex gap-3">
+        <UserAvatar name={name} src={c.user?.avatarUrl} className="size-8 text-xs" />
+        <div className="min-w-0 flex-1">
+          <p className="flex flex-wrap items-center gap-1.5 text-xs text-ink-soft">
+            <span className="max-w-[12rem] truncate font-medium text-ink">{name}</span>
+            {c.fromOwner && (
+              <span className="rounded-full bg-brand-tonal px-1.5 py-px text-[10px] font-medium text-brand-on-tonal">
+                Owner
+              </span>
+            )}
+            <time dateTime={c.createdAt}>{messageTime(c.createdAt)}</time>
+          </p>
+          <p className="mt-0.5 whitespace-pre-wrap text-ink [overflow-wrap:anywhere]">{c.text}</p>
+          {room?.canPost && (
+            <button
+              type="button"
+              onClick={() => {
+                setReplyingTo({ id: c._id, name });
+                setReply("");
+              }}
+              className="mt-1 text-xs font-medium text-ink-soft hover:text-brand"
+            >
+              Reply
+            </button>
+          )}
+        </div>
+        {canDelete && (
+          <button
+            type="button"
+            onClick={() => remove(c)}
+            aria-label="Delete comment"
+            title="Delete comment"
+            className="self-start rounded-full p-1.5 text-ink-soft opacity-60 hover:bg-tonal hover:text-danger focus-visible:opacity-100 sm:opacity-0 sm:group-hover:opacity-100"
+          >
+            <Trash2 className="size-3.5" />
+          </button>
+        )}
+      </div>
+    );
   };
 
   return (
@@ -185,35 +257,50 @@ export function ItemComments({
         )}
 
         {comments.map((c) => {
-          const name = c.user ? userLabel(c.user) : "Deleted user";
-          const canDelete = c.mine || room?.viewerIsOwner;
+          const replies = c.replies ?? [];
+          const open = replyingTo && [c, ...replies].some((x) => x._id === replyingTo.id);
           return (
-            <div key={c._id} className="group flex gap-3">
-              <UserAvatar name={name} src={c.user?.avatarUrl} className="size-8 text-xs" />
-              <div className="min-w-0 flex-1">
-                <p className="flex flex-wrap items-center gap-1.5 text-xs text-ink-soft">
-                  <span className="max-w-[12rem] truncate font-medium text-ink">{name}</span>
-                  {c.fromOwner && (
-                    <span className="rounded-full bg-brand-tonal px-1.5 py-px text-[10px] font-medium text-brand-on-tonal">
-                      Owner
-                    </span>
+            <div key={c._id} className="space-y-3">
+              {renderComment(c)}
+              {(replies.length > 0 || open) && (
+                <div className="ml-4 space-y-3 border-l border-tonal pl-4">
+                  {replies.map((r) => (
+                    <div key={r._id}>{renderComment(r)}</div>
+                  ))}
+                  {open && (
+                    <div className="flex items-center gap-2">
+                      <input
+                        key={replyingTo.id}
+                        autoFocus
+                        value={reply}
+                        maxLength={MAX_COMMENT_TEXT}
+                        onChange={(e) => setReply(e.target.value)}
+                        onKeyDown={(e) =>
+                          e.key === "Enter" && !e.nativeEvent.isComposing && sendReply()
+                        }
+                        placeholder={`Reply to ${replyingTo.name}…`}
+                        aria-label={`Reply to ${replyingTo.name}`}
+                        className="min-w-0 flex-1 rounded-full bg-tonal px-4 py-2 text-base text-ink sm:text-sm"
+                      />
+                      <button
+                        type="button"
+                        onClick={sendReply}
+                        disabled={sending || !reply.trim()}
+                        aria-label="Post reply"
+                        className="inline-flex size-9 shrink-0 items-center justify-center rounded-full bg-brand text-brand-on disabled:opacity-40"
+                      >
+                        <ArrowUp className="size-4" />
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setReplyingTo(null)}
+                        className="text-xs text-ink-soft hover:text-ink"
+                      >
+                        Cancel
+                      </button>
+                    </div>
                   )}
-                  <time dateTime={c.createdAt}>{messageTime(c.createdAt)}</time>
-                </p>
-                <p className="mt-0.5 whitespace-pre-wrap text-ink [overflow-wrap:anywhere]">
-                  {c.text}
-                </p>
-              </div>
-              {canDelete && (
-                <button
-                  type="button"
-                  onClick={() => remove(c._id)}
-                  aria-label="Delete comment"
-                  title="Delete comment"
-                  className="self-start rounded-full p-1.5 text-ink-soft opacity-60 hover:bg-tonal hover:text-danger focus-visible:opacity-100 sm:opacity-0 sm:group-hover:opacity-100"
-                >
-                  <Trash2 className="size-3.5" />
-                </button>
+                </div>
               )}
             </div>
           );

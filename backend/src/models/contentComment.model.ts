@@ -13,6 +13,8 @@ const contentCommentSchema = new Schema(
     contentId: { type: mongoose.Types.ObjectId, ref: "Content", required: true },
     audience: { type: String, enum: CHAT_AUDIENCES, required: true },
     userId: { type: mongoose.Types.ObjectId, ref: "User", required: true },
+    // Set on replies only. Threads are one level deep, so this is always a top-level comment.
+    parentId: { type: mongoose.Types.ObjectId, ref: "ContentComment" },
     text: { type: String, required: true, maxlength: MAX_COMMENT_TEXT },
   },
   { timestamps: { createdAt: true, updatedAt: false } },
@@ -22,5 +24,8 @@ const contentCommentSchema = new Schema(
 contentCommentSchema.index({ contentId: 1, audience: 1, _id: -1 });
 // "Comment counts for the whole brain".
 contentCommentSchema.index({ brainId: 1, audience: 1 });
+
+// "Replies of these comments".
+contentCommentSchema.index({ parentId: 1, _id: 1 });
 
 export const ContentCommentModel = model("ContentComment", contentCommentSchema);

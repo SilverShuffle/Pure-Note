@@ -29,6 +29,10 @@ export async function deleteAccountData(userId: string, email: string): Promise<
   await Promise.all(brains.map((b) => deleteBrainWithContent(b._id)));
   await BrainModel.deleteMany({ userId });
 
+  // Other people's replies under this user's comments go first, or they would be left orphaned.
+  const commentIds = await ContentCommentModel.distinct("_id", { userId });
+  await ContentCommentModel.deleteMany({ parentId: { $in: commentIds } });
+
   await Promise.all([
     // Rows that never got a brain (saved before brains existed) are still theirs.
     ContentModel.deleteMany({ userId }),

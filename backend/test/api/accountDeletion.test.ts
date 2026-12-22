@@ -54,6 +54,7 @@ function stubEverything(brainIds = [newId(), newId()]) {
     collections: stub("collections", CollectionModel, "deleteMany"),
     chat: stub("chat", ChatMessageModel, "deleteMany"),
     comments: stub("comments", ContentCommentModel, "deleteMany"),
+    commentIds: stub("commentIds", ContentCommentModel, "distinct", []),
     likes: stub("likes", ContentLikeModel, "deleteMany"),
     identities: stub("identities", IdentityModel, "deleteMany"),
     passkeys: stub("passkeys", PasskeyModel, "deleteMany"),

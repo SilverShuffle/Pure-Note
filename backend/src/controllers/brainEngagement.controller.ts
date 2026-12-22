@@ -23,6 +23,7 @@ const bodySchema = z.object({
     .trim()
     .min(1, "Write a comment")
     .max(MAX_COMMENT_TEXT, `Comments can be up to ${MAX_COMMENT_TEXT} characters`),
+  parentId: z.string({ error: "Invalid comment id" }).optional(),
 });
 
 type Room = Awaited<ReturnType<typeof findViewableBrain>>["brain"];
@@ -145,6 +146,8 @@ export async function listComments(req: Request, res: Response) {
     contentId,
     audience: audienceOf(brain),
   };
+  // Pages count top-level comments only; `null` also matches rows saved before replies existed.
+  filter.parentId = null;
   if (before) filter._id = { $lt: before };
 
   const rows = (await ContentCommentModel.find(filter)
@@ -153,14 +156,32 @@ export async function listComments(req: Request, res: Response) {
     .populate("userId", AUTHOR_FIELDS)
     .lean()) as unknown as AuthoredRow[];
 
+  const page = rows.slice(0, limit);
+  const replies = page.length
+    ? ((await ContentCommentModel.find({
+        brainId: brain._id,
+        contentId,
+        audience: audienceOf(brain),
+        parentId: { $in: page.map((r) => r._id) },
+      })
+        .sort({ _id: 1 })
+        .populate("userId", AUTHOR_FIELDS)
+        .lean()) as unknown as (AuthoredRow & { parentId: Types.ObjectId })[])
+    : [];
+
   res.json({
     ...room,
-    comments: rows.slice(0, limit).map((r) => presentAuthored(r, ownerId, viewerId)),
+    comments: page.map((r) => ({
+      ...presentAuthored(r, ownerId, viewerId),
+      replies: replies
+        .filter((x) => x.parentId.toString() === r._id.toString())
+        .map((x) => presentAuthored(x, ownerId, viewerId)),
+    })),
     hasMore: rows.length > limit,
   });
 }
 
-/** POST /brain/:shareLink/content/:contentId/comments  { text } - runs after `auth` and `chatLimiter`. */
+/** POST /brain/:shareLink/content/:contentId/comments  { text, parentId? } - runs after `auth` and `chatLimiter`. */
 export async function postComment(req: Request, res: Response) {
   const { brain, ownerId } = await findViewableBrain(req, req.params.shareLink);
   assertOn(brain);
@@ -170,12 +191,29 @@ export async function postComment(req: Request, res: Response) {
   if (!parsed.success)
     throw new AppError(400, parsed.error.issues[0]?.message ?? "Invalid comment");
 
+  // A reply to a reply joins the same thread.
+  let parentId: Types.ObjectId | undefined;
+  const replyTo = readId(parsed.data.parentId, "comment id");
+  if (replyTo) {
+    const parent = (await ContentCommentModel.findOne({
+      _id: replyTo,
+      brainId: brain._id,
+      contentId,
+      audience: audienceOf(brain),
+    })
+      .select("parentId")
+      .lean()) as { _id: Types.ObjectId; parentId?: Types.ObjectId } | null;
+    if (!parent) throw new AppError(404, "The comment you're replying to no longer exists");
+    parentId = parent.parentId ?? parent._id;
+  }
+
   const created = await ContentCommentModel.create({
     brainId: brain._id,
     contentId,
     audience: audienceOf(brain),
     userId: req.userId,
     text: parsed.data.text,
+    ...(parentId ? { parentId } : {}),
   });
   const author = (await UserModel.findById(req.userId)
     .select(AUTHOR_FIELDS)
@@ -183,16 +221,17 @@ export async function postComment(req: Request, res: Response) {
 
   res
     .status(201)
-    .json(
-      presentAuthored(
+    .json({
+      ...presentAuthored(
         { _id: created._id, text: created.text, createdAt: created.createdAt, userId: author },
         ownerId,
         req.userId ?? null,
       ),
-    );
+      ...(parentId ? { parentId: parentId.toString() } : {}),
+    });
 }
 
-/** DELETE /brain/:shareLink/content/:contentId/comments/:commentId - authors delete their own, the brain owner any. */
+/** DELETE /brain/:shareLink/content/:contentId/comments/:commentId - authors delete their own, the brain owner any. Replies go with their comment. */
 export async function deleteComment(req: Request, res: Response) {
   const { brain, ownerId } = await findViewableBrain(req, req.params.shareLink);
   const contentId = readId(req.params.contentId, "content id");
@@ -208,5 +247,6 @@ export async function deleteComment(req: Request, res: Response) {
     ...(isOwner ? {} : { userId: req.userId }),
   });
   if (!deletedCount) throw new AppError(404, "Comment not found");
+  await ContentCommentModel.deleteMany({ parentId: id, brainId: brain._id });
   res.json({ message: "Comment deleted" });
 }

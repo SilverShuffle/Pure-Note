@@ -3,7 +3,12 @@ import type { ChatMessage } from "./brainChat";
 export const MAX_COMMENT_TEXT = 500;
 
 /** A comment looks like a chat message: text, author, and whether it is yours / the owner's. */
-export type Comment = ChatMessage;
+export type Comment = ChatMessage & {
+  /** Set on replies: the top-level comment of the thread. */
+  parentId?: string;
+  /** Set on top-level comments, oldest first. */
+  replies?: Comment[];
+};
 
 /** Likes and comments of one item. */
 export interface ItemEngagement {
