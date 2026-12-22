@@ -1,9 +1,12 @@
 name: CI
 
+# Pushes to main are covered by cd.yml, which calls this workflow first.
 on:
-  push:
-    branches: [main]
   pull_request:
+  workflow_call:
+
+permissions:
+  contents: read
 
 jobs:
   verify:

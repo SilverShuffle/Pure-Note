@@ -229,7 +229,8 @@ function stubFind(rows: object[]) {
   stubLinks();
   stubItem();
   const q = query(rows);
-  const find = mock.method(ContentCommentModel, "find", (() => q) as never);
+  const find = mock.method(ContentCommentModel, "find", ((f: any) =>
+    f.parentId ? query([]) : q) as never);
   return { q, find };
 }
 
@@ -286,7 +287,7 @@ test("GET comments pages with ?before, reports hasMore and rejects malformed cur
 
   const cursor = newId().toString();
   await get(item("pub", `/comments?before=${cursor}`));
-  assert.equal((find.mock.calls.at(-1)!.arguments[0] as any)._id.$lt.toString(), cursor);
+  assert.equal((find.mock.calls.at(-2)!.arguments[0] as any)._id.$lt.toString(), cursor);
 
   for (const bad of ["?before=nope", "?before=a&before=b"])
     assert.equal((await get(item("pub", `/comments${bad}`))).status, 400, bad);
@@ -370,6 +371,7 @@ test("POST comment rejects empty, oversized and non-string text with 400", async
 
 function stubDelete(deletedCount = 1) {
   stubLinks();
+  mock.method(ContentCommentModel, "deleteMany", (async () => ({})) as never);
   return mock.method(ContentCommentModel, "deleteOne", (async () => ({ deletedCount })) as never);
 }
 const commentUrl = (hash: string, id: string) => item(hash, `/comments/${id}`);
@@ -406,4 +408,25 @@ test("DELETE comment: 404 when nothing matched, 400 for bad ids, login and acces
   const calls = deleteOne.mock.callCount();
   assert.equal((await del("sh", stranger, newId().toString())).status, 403);
   assert.equal(deleteOne.mock.callCount(), calls, "nothing is deleted without access");
+});
+
+// ---------- replies ----------
+
+test("POST reply to a reply joins the top-level thread", async () => {
+  const create = stubPost();
+  const root = newId();
+  mock.method(ContentCommentModel, "findOne", (() =>
+    query({ _id: newId(), parentId: root })) as never);
+  const res = await post("pub", friend, { text: "agreed", parentId: newId().toString() });
+  assert.equal(res.status, 201);
+  assert.equal(res.body.parentId, root.toString());
+  assert.equal((create.mock.calls[0].arguments[0] as any).parentId, root);
+});
+
+test("POST reply to a missing comment is a 404", async () => {
+  const create = stubPost();
+  mock.method(ContentCommentModel, "findOne", (() => query(null)) as never);
+  const res = await post("pub", friend, { text: "hi", parentId: newId().toString() });
+  assert.equal(res.status, 404);
+  assert.equal(create.mock.callCount(), 0);
 });
