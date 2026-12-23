@@ -101,11 +101,7 @@ export function ItemComments({
     setSending(true);
     setError("");
     try {
-      const { data } = await axios.post<Comment>(
-        base,
-        { text, parentId },
-        { headers: headers() },
-      );
+      const { data } = await axios.post<Comment>(base, { text, parentId }, { headers: headers() });
       setComments((c) =>
         data.parentId
           ? c.map((x) =>

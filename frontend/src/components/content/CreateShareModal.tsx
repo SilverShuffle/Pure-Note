@@ -8,7 +8,7 @@ import { Button } from "../ui/Button";
 import { Modal } from "../ui/Modal";
 import { TextField } from "../ui/Field";
 import { ShareUserPicker } from "./ShareUserPicker";
-import { API_BASE, SHARE_URL } from "../../lib/config";
+import { API_BASE, getShareUrl } from "../../lib/config";
 import { getToken } from "../../lib/auth";
 import { cn } from "../../lib/cn";
 import { type BrainVisibility, type ShareableUser, type ShareStatus } from "../../lib/brainSharing";
@@ -56,9 +56,9 @@ export function CreateShareModal({ open, status, onCloseShare, onUpdate }: Creat
   const [copied, setCopied] = useState(false);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
-
+  const link = status.hash ? `${getShareUrl()}/brain/${status.hash}` : "";
   const base = `${API_BASE}/brains/${status._id}/share`;
-  const link = status.hash ? `${SHARE_URL}/brain/${status.hash}` : "";
+
   const showLink = mode !== "private" && status.type === mode;
   const active = OPTIONS.find((o) => o.value === mode)!;
 

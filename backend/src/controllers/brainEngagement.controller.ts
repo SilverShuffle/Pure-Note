@@ -219,16 +219,14 @@ export async function postComment(req: Request, res: Response) {
     .select(AUTHOR_FIELDS)
     .lean()) as Author | null;
 
-  res
-    .status(201)
-    .json({
-      ...presentAuthored(
-        { _id: created._id, text: created.text, createdAt: created.createdAt, userId: author },
-        ownerId,
-        req.userId ?? null,
-      ),
-      ...(parentId ? { parentId: parentId.toString() } : {}),
-    });
+  res.status(201).json({
+    ...presentAuthored(
+      { _id: created._id, text: created.text, createdAt: created.createdAt, userId: author },
+      ownerId,
+      req.userId ?? null,
+    ),
+    ...(parentId ? { parentId: parentId.toString() } : {}),
+  });
 }
 
 /** DELETE /brain/:shareLink/content/:contentId/comments/:commentId - authors delete their own, the brain owner any. Replies go with their comment. */
