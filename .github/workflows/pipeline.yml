@@ -1,0 +1,35 @@
+name: Pipeline
+on:
+  push:
+    branches: [dev]
+permissions:
+  contents: read
+jobs:
+  ci:
+    uses: ./.github/workflows/ci.yml # run checks first
+  build:
+    needs: ci
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write # allow pushing to GHCR
+    steps:
+      - uses: actions/checkout@v4
+      - run: echo "PREFIX=ghcr.io/${GITHUB_REPOSITORY,,}" >> "$GITHUB_ENV" # lowercase name
+      - uses: docker/setup-buildx-action@v3
+      - uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }} # automatic, nothing to add
+      - uses: docker/build-push-action@v6
+        with:
+          context: .
+          file: backend/Dockerfile
+          push: true
+          tags: ${{ env.PREFIX }}/api:${{ github.sha }} # tagged by commit
+      - uses: docker/build-push-action@v6
+        with:
+          context: ./frontend # no hostname baked in
+          push: true
+          tags: ${{ env.PREFIX }}/web:${{ github.sha }}
