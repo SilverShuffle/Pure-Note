@@ -107,10 +107,10 @@ Every shared or public brain can have a chat room, switched on by the owner (`ch
 | Method | Path                           | Auth               | Body / Query                                                     | Response                                                               |
 | ------ | ------------------------------ | ------------------ | ---------------------------------------------------------------- | ---------------------------------------------------------------------- |
 | GET    | `/brain/:hash/chat`            | token if shared    | `?after=<id>` or `?before=<id>`, `?limit=` (default 50, max 100) | `{ enabled, canPost, viewerIsOwner, messages, hasMore }`, oldest first |
-| POST   | `/brain/:hash/chat`            | yes (and can view) | `{ text }` (1-1000 chars)                                        | `201` the new message                                                  |
+| POST   | `/brain/:hash/chat`            | yes (and can view) | `{ text, replyTo? }` (text 1-1000 chars)                         | `201` the new message                                                  |
 | DELETE | `/brain/:hash/chat/:messageId` | yes (and can view) | —                                                                | `{ message }` (authors: own messages; brain owner: any)                |
 
-A message is `{ _id, text, createdAt, user: { _id, username, displayName, avatarUrl } | null, fromOwner, mine }`. Without a cursor `GET` returns the latest page. The web client polls that latest page and reconciles it with what is on screen, so messages deleted by someone else disappear too (`?after=<last id>` only ever returns new messages). Posting is limited to 20 messages per minute per account. Status codes: `400` bad text or cursor · `401`/`403` no access · `403` chat turned off · `404` unknown brain or message.
+A message is `{ _id, text, createdAt, user: { _id, username, displayName, avatarUrl } | null, fromOwner, mine }`. A reply also has `replyTo: { _id, text, username, displayName }`, or `null` once the original is deleted; `replyTo` must name a message of the same room (`404` otherwise). Without a cursor `GET` returns the latest page. The web client polls that latest page and reconciles it with what is on screen, so messages deleted by someone else disappear too (`?after=<last id>` only ever returns new messages). Posting is limited to 20 messages per minute per account. Status codes: `400` bad text or cursor · `401`/`403` no access · `403` chat turned off · `404` unknown brain or message.
 
 ### Likes and comments
 
