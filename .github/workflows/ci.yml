@@ -1,6 +1,7 @@
 name: CI
 
-# Pushes to main are covered by cd.yml, which calls this workflow first.
+# Called by pipeline.yml, and runs on pull requests.
+
 on:
   pull_request:
   workflow_call:
