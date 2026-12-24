@@ -18,6 +18,8 @@ const chatMessageSchema = new Schema(
     audience: { type: String, enum: CHAT_AUDIENCES, required: true },
     userId: { type: mongoose.Types.ObjectId, ref: "User", required: true },
     text: { type: String, required: true, maxlength: MAX_CHAT_TEXT },
+    /** The message of the same room this one answers. */
+    replyTo: { type: mongoose.Types.ObjectId, ref: "ChatMessage" },
   },
   { timestamps: { createdAt: true, updatedAt: false } },
 );

@@ -15,6 +15,13 @@ export interface ChatMessage {
   fromOwner: boolean;
   /** Written by the person looking at it. */
   mine: boolean;
+  /** Set on replies; null when the original message was deleted. */
+  replyTo?: {
+    _id: string;
+    text: string;
+    username: string | null;
+    displayName: string | null;
+  } | null;
 }
 
 /** Response of GET /brain/:hash/chat. */
@@ -54,6 +61,7 @@ export function messageTime(iso: string, now: Date = new Date()): string {
 /** Whether to repeat the avatar + name above a message (new speaker, or a long pause). */
 export function startsGroup(prev: ChatMessage | undefined, m: ChatMessage, gapMs = 5 * 60_000) {
   if (!prev) return true;
+  if (m.replyTo !== undefined) return true;
   if (prev.user?._id !== m.user?._id) return true;
   return Date.parse(m.createdAt) - Date.parse(prev.createdAt) > gapMs;
 }

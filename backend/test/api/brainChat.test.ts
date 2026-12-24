@@ -244,6 +244,25 @@ test("POST chat returns raw text for the client to escape (no HTML is interprete
   assert.equal(res.body.text, "<img src=x onerror=alert(1)>");
 });
 
+test("POST chat can reply to a message of the same room only", async () => {
+  const create = stubPost();
+  const original = row("question?", owner, "boss");
+  let found: object | null = original;
+  const findOne = mock.method(ChatMessageModel, "findOne", (() => query(found)) as never);
+  const replyTo = original._id.toString();
+
+  const res = await post("pub", friend, { text: "answer", replyTo });
+  assert.equal(res.status, 201);
+  assert.equal(res.body.replyTo.text, "question?");
+  assert.equal(res.body.replyTo.username, "boss");
+  assert.equal((findOne.mock.calls[0].arguments[0] as any).audience, "public");
+
+  found = null;
+  assert.equal((await post("pub", friend, { text: "answer", replyTo })).status, 404);
+  assert.equal((await post("pub", friend, { text: "answer", replyTo: "nope" })).status, 400);
+  assert.equal(create.mock.callCount(), 1);
+});
+
 // ---------- DELETE ----------
 
 function stubDelete(deletedCount = 1) {

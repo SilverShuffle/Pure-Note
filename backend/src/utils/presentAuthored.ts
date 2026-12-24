@@ -17,6 +17,8 @@ export interface AuthoredRow {
   createdAt: Date;
   /** Populated author; null when the account no longer exists. */
   userId: Author | null;
+  /** Populated quoted message: absent when not a reply, null when the original was deleted. */
+  replyTo?: { _id: Types.ObjectId; text: string; userId: Author | null } | null;
 }
 
 /** The shape the client gets for a chat message or a comment. */
@@ -37,5 +39,15 @@ export function presentAuthored(row: AuthoredRow, ownerId: string, viewerId: str
       : null,
     fromOwner: authorId === ownerId,
     mine: !!viewerId && authorId === viewerId,
+    ...(row.replyTo === undefined
+      ? {}
+      : {
+          replyTo: row.replyTo && {
+            _id: row.replyTo._id.toString(),
+            text: row.replyTo.text,
+            username: row.replyTo.userId?.username ?? null,
+            displayName: row.replyTo.userId?.displayName ?? null,
+          },
+        }),
   };
 }

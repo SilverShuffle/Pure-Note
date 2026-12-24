@@ -1,7 +1,7 @@
 "use client";
 
 import axios from "axios";
-import { ArrowUp, ChevronUp, MessageCircle, Trash2, X } from "lucide-react";
+import { ArrowUp, ChevronUp, MessageCircle, Reply, Trash2, X } from "lucide-react";
 import Link from "next/link";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { UserAvatar } from "@/components/layout/UserAvatar";
@@ -25,6 +25,9 @@ const POLL_MS = 4000;
 const iconBtn =
   "inline-flex size-9 items-center justify-center rounded-full text-ink-soft hover:bg-tonal hover:text-ink";
 
+const quoteName = (q: NonNullable<ChatMessage["replyTo"]>) =>
+  q.displayName || q.username || "Deleted user";
+
 const errorText = (e: unknown, fallback: string) =>
   (axios.isAxiosError(e) ? e.response?.data?.message : undefined) || fallback;
 
@@ -40,6 +43,8 @@ export default function BrainChat({ hash, brainName }: { hash: string; brainName
   const [input, setInput] = useState("");
   const [sending, setSending] = useState(false);
   const [error, setError] = useState("");
+  const [replying, setReplying] = useState<ChatMessage | null>(null);
+  const field = useRef<HTMLInputElement>(null);
 
   const scroller = useRef<HTMLDivElement>(null);
   const end = useRef<HTMLDivElement>(null);
@@ -157,12 +162,13 @@ export default function BrainChat({ hash, brainName }: { hash: string; brainName
     try {
       const { data } = await axios.post<ChatMessage>(
         `${API_BASE}/brain/${hash}/chat`,
-        { text },
+        { text, replyTo: replying?._id },
         { headers: { Authorization: getToken() || "" } },
       );
       stick.current = true;
       setMessages((m) => mergeMessages(m, [data]));
       setInput("");
+      setReplying(null);
     } catch (e) {
       setError(errorText(e, "Couldn't send your message. Try again."));
     } finally {
@@ -183,7 +189,24 @@ export default function BrainChat({ hash, brainName }: { hash: string; brainName
         return;
       }
     }
-    setMessages((m) => m.filter((x) => x._id !== id));
+    setReplying((r) => (r?._id === id ? null : r));
+    setMessages((m) =>
+      m
+        .filter((x) => x._id !== id)
+        .map((x) => (x.replyTo?._id === id ? { ...x, replyTo: null } : x)),
+    );
+  };
+
+  const startReply = (m: ChatMessage) => {
+    setReplying(m);
+    field.current?.focus();
+  };
+
+  const showOriginal = (id: string) => {
+    const el = document.getElementById(`chat-${id}`);
+    if (!el) return;
+    stick.current = false;
+    el.scrollIntoView({ block: "center", behavior: "smooth" });
   };
 
   if (!open) {
@@ -202,7 +225,11 @@ export default function BrainChat({ hash, brainName }: { hash: string; brainName
     <div
       role="dialog"
       aria-label="Brain chat"
-      onKeyDown={(e) => e.key === "Escape" && setOpen(false)}
+      onKeyDown={(e) => {
+        if (e.key !== "Escape") return;
+        if (replying) setReplying(null);
+        else setOpen(false);
+      }}
       className="fixed inset-0 z-40 flex animate-pop flex-col bg-surface sm:inset-auto sm:bottom-5 sm:right-5 sm:h-[min(38rem,calc(100dvh-2.5rem))] sm:w-[25rem] sm:rounded-3xl sm:border sm:border-line sm:shadow-g3 lg:right-[26.5rem]"
     >
       <div className="flex items-center gap-1 border-b border-line py-2 pl-4 pr-2">
@@ -257,6 +284,7 @@ export default function BrainChat({ hash, brainName }: { hash: string; brainName
           return (
             <div
               key={m._id}
+              id={`chat-${m._id}`}
               className={cn(
                 "group flex gap-2",
                 head && i > 0 && "pt-2",
@@ -289,6 +317,23 @@ export default function BrainChat({ hash, brainName }: { hash: string; brainName
                     <time dateTime={m.createdAt}>{messageTime(m.createdAt)}</time>
                   </span>
                 )}
+                {m.replyTo !== undefined &&
+                  (m.replyTo ? (
+                    <button
+                      type="button"
+                      onClick={() => showOriginal(m.replyTo!._id)}
+                      className="mb-0.5 max-w-full rounded-lg border-l-2 border-brand bg-tonal px-2 py-1 text-left text-xs text-ink-soft"
+                    >
+                      <span className="block truncate font-medium">{quoteName(m.replyTo)}</span>
+                      <span className="line-clamp-2 [overflow-wrap:anywhere]">
+                        {m.replyTo.text}
+                      </span>
+                    </button>
+                  ) : (
+                    <span className="mb-0.5 text-xs italic text-ink-soft">
+                      Original message deleted
+                    </span>
+                  ))}
                 <p
                   className={cn(
                     "whitespace-pre-wrap rounded-2xl px-3.5 py-2 [overflow-wrap:anywhere]",
@@ -300,6 +345,17 @@ export default function BrainChat({ hash, brainName }: { hash: string; brainName
                   {m.text}
                 </p>
               </div>
+              {room?.canPost && (
+                <button
+                  type="button"
+                  onClick={() => startReply(m)}
+                  aria-label="Reply to message"
+                  title="Reply"
+                  className="self-center rounded-full p-1.5 text-ink-soft opacity-60 hover:bg-tonal hover:text-ink focus-visible:opacity-100 sm:opacity-0 sm:group-hover:opacity-100"
+                >
+                  <Reply className="size-3.5" />
+                </button>
+              )}
               {canDelete && (
                 <button
                   type="button"
@@ -323,10 +379,35 @@ export default function BrainChat({ hash, brainName }: { hash: string; brainName
         </p>
       )}
 
+      {room?.enabled && room.canPost && replying && (
+        <div className="flex items-center gap-2 border-t border-line px-4 py-2 text-xs text-ink-soft">
+          <div className="min-w-0 flex-1 border-l-2 border-brand pl-2">
+            <p className="truncate font-medium text-ink">
+              Replying to{" "}
+              {replying.mine
+                ? "yourself"
+                : replying.user
+                  ? userLabel(replying.user)
+                  : "Deleted user"}
+            </p>
+            <p className="truncate">{replying.text}</p>
+          </div>
+          <button
+            type="button"
+            className={iconBtn}
+            aria-label="Cancel reply"
+            onClick={() => setReplying(null)}
+          >
+            <X className="size-4" />
+          </button>
+        </div>
+      )}
+
       {room?.enabled &&
         (room.canPost ? (
           <div className="flex items-center gap-2 border-t border-line p-3 pb-[max(0.75rem,env(safe-area-inset-bottom))]">
             <input
+              ref={field}
               autoFocus
               value={input}
               maxLength={MAX_CHAT_TEXT}

@@ -22,7 +22,13 @@ const bodySchema = z.object({
     .trim()
     .min(1, "Write a message")
     .max(MAX_CHAT_TEXT, `Messages can be up to ${MAX_CHAT_TEXT} characters`),
+  replyTo: z.string({ error: "Invalid reply" }).optional(),
 });
+
+const POPULATE = [
+  { path: "userId", select: AUTHOR_FIELDS },
+  { path: "replyTo", select: "text userId", populate: { path: "userId", select: AUTHOR_FIELDS } },
+];
 
 type Room = Awaited<ReturnType<typeof findViewableBrain>>["brain"];
 
@@ -66,7 +72,7 @@ export async function listChat(req: Request, res: Response) {
   const rows = (await ChatMessageModel.find(filter)
     .sort({ _id: after ? 1 : -1 })
     .limit(limit + 1)
-    .populate("userId", AUTHOR_FIELDS)
+    .populate(POPULATE)
     .lean()) as unknown as AuthoredRow[];
 
   const hasMore = rows.length > limit;
@@ -75,7 +81,7 @@ export async function listChat(req: Request, res: Response) {
   res.json({ ...room, messages: page.map((r) => presentAuthored(r, ownerId, viewerId)), hasMore });
 }
 
-/** POST /brain/:shareLink/chat  { text } - runs after `auth` and `chatLimiter`. */
+/** POST /brain/:shareLink/chat  { text, replyTo? } - runs after `auth` and `chatLimiter`. */
 export async function postChat(req: Request, res: Response) {
   const { brain, ownerId } = await findViewableBrain(req, req.params.shareLink);
   assertChatOn(brain);
@@ -84,9 +90,24 @@ export async function postChat(req: Request, res: Response) {
   if (!parsed.success)
     throw new AppError(400, parsed.error.issues[0]?.message ?? "Invalid message");
 
+  // Only a message of this same room can be quoted, so a reply never leaks another audience's text.
+  const replyId = readId(parsed.data.replyTo, "reply id");
+  let quoted: AuthoredRow["replyTo"];
+  if (replyId) {
+    quoted = (await ChatMessageModel.findOne({
+      _id: replyId,
+      brainId: brain._id,
+      audience: audienceOf(brain),
+    })
+      .populate("userId", AUTHOR_FIELDS)
+      .lean()) as unknown as AuthoredRow["replyTo"];
+    if (!quoted) throw new AppError(404, "The message you're replying to was deleted");
+  }
+
   const created = await ChatMessageModel.create({
     brainId: brain._id,
     audience: audienceOf(brain),
+    ...(replyId ? { replyTo: replyId } : {}),
     userId: req.userId,
     text: parsed.data.text,
   });
@@ -94,15 +115,19 @@ export async function postChat(req: Request, res: Response) {
     .select(AUTHOR_FIELDS)
     .lean()) as Author | null;
 
-  res
-    .status(201)
-    .json(
-      presentAuthored(
-        { _id: created._id, text: created.text, createdAt: created.createdAt, userId: author },
-        ownerId,
-        req.userId ?? null,
-      ),
-    );
+  res.status(201).json(
+    presentAuthored(
+      {
+        _id: created._id,
+        text: created.text,
+        createdAt: created.createdAt,
+        userId: author,
+        replyTo: quoted,
+      },
+      ownerId,
+      req.userId ?? null,
+    ),
+  );
 }
 
 /** DELETE /brain/:shareLink/chat/:messageId - authors delete their own messages, the brain owner any. */
