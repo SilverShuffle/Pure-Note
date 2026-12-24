@@ -1,0 +1,63 @@
+name: Promote to UAT
+# Merging dev into main does NOT rebuild anything. It finds the image that
+# DEV already ran (built from the dev commit) and deploys that same image to UAT.
+on:
+  push:
+    branches: [main]
+permissions:
+  contents: read
+jobs:
+  promote:
+    runs-on: ubuntu-latest
+    environment: uat # the GitHub Environment named "uat"
+    concurrency: deploy-uat # never two UAT deploys at once
+    permissions:
+      contents: read
+      packages: read
+    env:
+      TARGET: ${{ secrets.VM_USER }}@${{ secrets.VM_HOST }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 2 # so we can see the merge commit's parents
+      - uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - name: Find the image built on dev
+        id: image
+        run: |
+          PREFIX="ghcr.io/${GITHUB_REPOSITORY,,}"
+          # "Create a merge commit" -> the dev tip is the 2nd parent.
+          # Fast-forward merge -> the commit itself.
+          for c in "$(git rev-parse HEAD^2 2>/dev/null || true)" "$GITHUB_SHA"; do
+            [ -n "$c" ] || continue
+            if docker manifest inspect "$PREFIX/api:$c" >/dev/null 2>&1 &&
+               docker manifest inspect "$PREFIX/web:$c" >/dev/null 2>&1; then
+              echo "tag=$c" >> "$GITHUB_OUTPUT"
+              echo "Promoting image $c"
+              exit 0
+            fi
+          done
+          echo "::error::No image found for this merge. Use a merge commit or fast-forward (not squash), and merge only commits that were built on dev."
+          exit 1
+      - name: Set up SSH
+        env:
+          KEY: ${{ secrets.VM_SSH_KEY }}
+          KNOWN: ${{ secrets.VM_KNOWN_HOSTS }}
+        run: |
+          install -m 700 -d ~/.ssh
+          install -m 600 /dev/null ~/.ssh/id_ed25519
+          printf '%s\n' "$KEY" > ~/.ssh/id_ed25519
+          printf '%s\n' "$KNOWN" > ~/.ssh/known_hosts
+      - name: Deploy to UAT
+        env:
+          TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAG: ${{ steps.image.outputs.tag }}
+        run: |
+          echo "$TOKEN" | ssh "$TARGET" "docker login ghcr.io -u '$GITHUB_ACTOR' --password-stdin"
+          status=0
+          ssh "$TARGET" "bash ~/purenote/uat/deploy.sh '$TAG'" || status=$?
+          ssh "$TARGET" 'docker logout ghcr.io' || true
+          exit "$status"
