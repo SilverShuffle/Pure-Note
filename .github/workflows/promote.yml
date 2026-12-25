@@ -1,14 +1,17 @@
-name: Promote to UAT
+name: Promote (UAT, then PROD)
 # Merging dev into main does NOT rebuild anything. It finds the image that
 # DEV already ran (built from the dev commit) and deploys that same image to UAT.
+# PROD then waits for a human to approve, and gets the very same image.
 on:
   push:
     branches: [main]
 permissions:
   contents: read
 jobs:
-  promote:
+  uat:
     runs-on: ubuntu-latest
+    outputs:
+      tag: ${{ steps.image.outputs.tag }}
     environment: uat # the GitHub Environment named "uat"
     concurrency: deploy-uat # never two UAT deploys at once
     permissions:
@@ -64,5 +67,37 @@ jobs:
           echo "$TOKEN" | ssh "$TARGET" "docker login ghcr.io -u '$GITHUB_ACTOR' --password-stdin"
           status=0
           ssh "$TARGET" "bash ~/purenote/uat/deploy.sh '$TAG'" || status=$?
+          ssh "$TARGET" 'docker logout ghcr.io' || true
+          exit "$status"
+
+  prod:
+    needs: uat # only after UAT deployed and passed its health check
+    runs-on: ubuntu-latest
+    environment: prod # pauses here until a required reviewer approves
+    concurrency: deploy-prod
+    permissions:
+      contents: read
+      packages: read
+    env:
+      TARGET: ${{ secrets.VM_USER }}@${{ secrets.VM_HOST }}
+      TAG: ${{ needs.uat.outputs.tag }}
+    steps:
+      - name: Set up SSH
+        env:
+          KEY: ${{ secrets.VM_SSH_KEY }}
+          KNOWN: ${{ secrets.VM_KNOWN_HOSTS }}
+        run: |
+          install -m 700 -d ~/.ssh
+          install -m 600 /dev/null ~/.ssh/id_ed25519
+          printf '%s\n' "$KEY" > ~/.ssh/id_ed25519
+          printf '%s\n' "$KNOWN" > ~/.ssh/known_hosts
+      - name: Deploy to PROD (same image as UAT)
+        env:
+          TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          echo "Deploying $TAG to PROD"
+          echo "$TOKEN" | ssh "$TARGET" "docker login ghcr.io -u '$GITHUB_ACTOR' --password-stdin"
+          status=0
+          ssh "$TARGET" "bash ~/purenote/prod/deploy.sh '$TAG'" || status=$?
           ssh "$TARGET" 'docker logout ghcr.io' || true
           exit "$status"
