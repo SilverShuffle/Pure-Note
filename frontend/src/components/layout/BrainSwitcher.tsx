@@ -48,14 +48,14 @@ export function BrainSwitcher({
   const ActiveIcon = ICONS[active.type];
 
   return (
-    <div ref={root} className="relative">
+    <div ref={root} className="min-w-0 sm:relative">
       <button
         type="button"
         onClick={() => setOpen((v) => !v)}
         aria-haspopup="listbox"
         aria-expanded={open}
         aria-label={`Brain: ${active.brainName}. Switch brain`}
-        className="inline-flex h-10 max-w-[200px] items-center gap-2 rounded-full bg-tonal px-3 text-sm font-medium text-ink transition-colors hover:bg-line"
+        className="inline-flex h-10 max-w-full sm:max-w-[200px] items-center gap-2 rounded-full bg-tonal px-3 text-sm font-medium text-ink transition-colors hover:bg-line"
       >
         <ActiveIcon className="size-4 shrink-0 text-ink-soft" />
         <span className="truncate">{active.brainName}</span>
@@ -63,7 +63,7 @@ export function BrainSwitcher({
       </button>
 
       {open && (
-        <div className="absolute right-0 z-40 mt-2 w-72 rounded-2xl border border-line bg-surface p-2 shadow-g1">
+        <div className="absolute inset-x-3 top-full z-40 mt-2 sm:left-auto sm:right-0 sm:w-72 rounded-2xl border border-line bg-surface p-2 shadow-g1">
           <ul role="listbox" aria-label="Your brains" className="max-h-72 overflow-y-auto">
             {brains.map((b) => {
               const Icon = ICONS[b.type];
