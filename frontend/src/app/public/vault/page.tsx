@@ -31,37 +31,35 @@ export default function PublicVault() {
   const [searched, setSearched] = useState<ActiveSearch | null>(null); // what the shown results are for
   const router = useRouter();
 
-  // No argument → every public brain. With one → only the brains matching it.
-  const fetchPublicBrains = async (search?: ActiveSearch) => {
-    try {
-      setError("");
-      const { data } = await axios.get<PublicBrain[]>(`${API_BASE}/brain/public`, {
-        params: search ? { [search.mode]: search.term } : undefined,
-      });
-      setUsers(data);
-      setSearched(search ?? null);
-    } catch (err) {
-      console.error(err);
-      setError("Error loading Public Vault");
-    } finally {
-      setLoaded(true);
-    }
-  };
-
+  // Searches as the user types. An empty box lists every public brain.
   useEffect(() => {
-    fetchPublicBrains();
-  }, []);
-
-  function handleSearch(e: React.FormEvent) {
-    e.preventDefault();
     const trimmed = term.trim();
-    fetchPublicBrains(trimmed ? { mode, term: trimmed } : undefined); // empty box = show all
-  }
-
-  function clearSearch() {
-    setTerm("");
-    fetchPublicBrains();
-  }
+    const controller = new AbortController(); // drops answers for text that has since changed
+    const timer = setTimeout(
+      async () => {
+        try {
+          const { data } = await axios.get<PublicBrain[]>(`${API_BASE}/brain/public`, {
+            params: trimmed ? { [mode]: trimmed } : undefined,
+            signal: controller.signal,
+          });
+          setError("");
+          setUsers(data);
+          setSearched(trimmed ? { mode, term: trimmed } : null);
+          setLoaded(true);
+        } catch (err) {
+          if (axios.isCancel(err)) return;
+          console.error(err);
+          setError("Error loading Public Vault");
+          setLoaded(true);
+        }
+      },
+      trimmed ? 300 : 0,
+    );
+    return () => {
+      clearTimeout(timer);
+      controller.abort();
+    };
+  }, [term, mode]);
 
   function handleLogOut() {
     clearToken();
@@ -84,7 +82,7 @@ export default function PublicVault() {
           </p>
         </div>
 
-        <form onSubmit={handleSearch} className="mb-8 flex max-w-2xl flex-col gap-3 sm:flex-row">
+        <form onSubmit={(e) => e.preventDefault()} className="mb-8 flex max-w-2xl flex-col gap-3 sm:flex-row">
           <div
             className="flex rounded-full border border-line bg-surface p-1 text-sm"
             role="group"
@@ -118,7 +116,7 @@ export default function PublicVault() {
             {(term || searched) && (
               <button
                 type="button"
-                onClick={clearSearch}
+                onClick={() => setTerm("")}
                 aria-label="Clear search"
                 className="absolute right-3 top-1/2 -translate-y-1/2 text-ink-soft hover:text-ink"
               >
@@ -126,13 +124,6 @@ export default function PublicVault() {
               </button>
             )}
           </div>
-
-          <button
-            type="submit"
-            className="rounded-full bg-brand px-6 py-2.5 text-sm font-medium text-white"
-          >
-            Search
-          </button>
         </form>
 
         {error && (
@@ -146,10 +137,10 @@ export default function PublicVault() {
             <div className="mb-4 flex size-16 items-center justify-center rounded-full bg-tonal text-ink-soft">
               <SearchX className="size-7" />
             </div>
-            <p className="text-lg font-medium">No such brain exists</p>
+            <p className="text-lg font-medium">No matching brains</p>
             <p className="mt-1 text-sm text-ink-soft">
-              No public brain has the {searched!.mode === "name" ? "name" : "ID"} “{searched!.term}
-              ”. Check the spelling and try again.
+              No public brain {searched!.mode === "name" ? "name contains" : "ID starts with"} “
+              {searched!.term}”. Check the spelling and try again.
             </p>
           </div>
         )}
@@ -166,7 +157,7 @@ export default function PublicVault() {
 
         {searched && users.length > 1 && (
           <p className="mb-4 text-sm text-ink-soft">
-            {users.length} brains match “{searched.term}”. Use the ID to tell them apart.
+            {users.length} brains match “{searched.term}”.
           </p>
         )}
 

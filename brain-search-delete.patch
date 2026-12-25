@@ -1,0 +1,319 @@
+--- a/backend/src/controllers/brain.controller.ts
++++ b/backend/src/controllers/brain.controller.ts
+@@ -55,9 +55,9 @@
+   const name = typeof req.query.name === "string" ? req.query.name.trim().slice(0, 80) : "";
+ 
+   if (id) {
+-    filter.hash = id; // exact match; implies it's a string
++    filter.hash = { $type: "string", $regex: `^${escapeRegex(id)}` }; // prefix, case-sensitive
+   } else if (name) {
+-    filter.brainName = { $regex: `^${escapeRegex(name)}$`, $options: "i" };
++    filter.brainName = { $regex: escapeRegex(name), $options: "i" };
+   }
+ 
+   res.json(await BrainModel.find(filter).select("hash brainName userId").lean());
+--- a/backend/test/api/brain.test.ts
++++ b/backend/test/api/brain.test.ts
+@@ -121,7 +121,7 @@
+   assert.ok(!("email" in res.body[0]));
+ });
+ 
+-test("GET /brain/public?name= matches every public brain with that exact name, case-insensitively", async () => {
++test("GET /brain/public?name= matches part of a brain name, case-insensitively", async () => {
+   const q = query([
+     { hash: "a", brainName: "Recipes" },
+     { hash: "b", brainName: "Recipes" },
+@@ -130,16 +130,19 @@
+   const res = await request(app).get("/api/v1/brain/public").query({ name: "  a.b  " });
+   assert.equal(res.status, 200);
+   const filter = find.mock.calls[0].arguments[0] as any;
+-  assert.deepEqual(filter.brainName, { $regex: "^a\\.b$", $options: "i" }); // '.' is not a wildcard
++  assert.deepEqual(filter.brainName, { $regex: "a\\.b", $options: "i" }); // '.' is not a wildcard
+   assert.deepEqual(filter.visibility, { $nin: ["shared", "private"] }, "still public only");
+ });
+ 
+-test("GET /brain/public?id= looks up one brain by hash, and ignores non-string values", async () => {
++test("GET /brain/public?id= matches the start of the hash, and ignores non-string values", async () => {
+   const find = mock.method(BrainModel, "find", (() => query([])) as never);
+   const res = await request(app).get("/api/v1/brain/public").query({ id: "abc123" });
+   assert.equal(res.status, 200);
+   assert.deepEqual(res.body, []);
+-  assert.equal((find.mock.calls[0].arguments[0] as any).hash, "abc123");
++  assert.deepEqual((find.mock.calls[0].arguments[0] as any).hash, {
++    $type: "string",
++    $regex: "^abc123",
++  });
+ 
+   await request(app).get("/api/v1/brain/public?id[$ne]=x");
+   assert.deepEqual((find.mock.calls[1].arguments[0] as any).hash, { $type: "string" });
+--- a/docs/API.md
++++ b/docs/API.md
+@@ -95,7 +95,7 @@
+ | Method | Path                     | Auth            | Query        | Response                                                                    |
+ | ------ | ------------------------ | --------------- | ------------ | --------------------------------------------------------------------------- |
+ | GET    | `/brain/shareable-users` | yes             | `?q=&limit=` | `[{ _id, username, displayName, avatarUrl }]`                               |
+-| GET    | `/brain/public`          | no              | —            | public brains only (`hash`, `brainName`, `userId`)                          |
++| GET    | `/brain/public`          | no              | —            | public brains only (`hash`, `brainName`, `userId`); `?name=` partial match, `?id=` prefix                          |
+ | GET    | `/brain/:hash`           | token if shared | —            | `{ content, brainName, visibility, chatEnabled }` (that brain's items only) |
+ 
+ A private brain has no link, so `/brain/:hash/*` never opens one.
+--- a/frontend/src/app/public/vault/page.tsx
++++ b/frontend/src/app/public/vault/page.tsx
+@@ -31,37 +31,35 @@
+   const [searched, setSearched] = useState<ActiveSearch | null>(null); // what the shown results are for
+   const router = useRouter();
+ 
+-  // No argument → every public brain. With one → only the brains matching it.
+-  const fetchPublicBrains = async (search?: ActiveSearch) => {
+-    try {
+-      setError("");
+-      const { data } = await axios.get<PublicBrain[]>(`${API_BASE}/brain/public`, {
+-        params: search ? { [search.mode]: search.term } : undefined,
+-      });
+-      setUsers(data);
+-      setSearched(search ?? null);
+-    } catch (err) {
+-      console.error(err);
+-      setError("Error loading Public Vault");
+-    } finally {
+-      setLoaded(true);
+-    }
+-  };
+-
++  // Searches as the user types. An empty box lists every public brain.
+   useEffect(() => {
+-    fetchPublicBrains();
+-  }, []);
+-
+-  function handleSearch(e: React.FormEvent) {
+-    e.preventDefault();
+     const trimmed = term.trim();
+-    fetchPublicBrains(trimmed ? { mode, term: trimmed } : undefined); // empty box = show all
+-  }
+-
+-  function clearSearch() {
+-    setTerm("");
+-    fetchPublicBrains();
+-  }
++    const controller = new AbortController(); // drops answers for text that has since changed
++    const timer = setTimeout(
++      async () => {
++        try {
++          const { data } = await axios.get<PublicBrain[]>(`${API_BASE}/brain/public`, {
++            params: trimmed ? { [mode]: trimmed } : undefined,
++            signal: controller.signal,
++          });
++          setError("");
++          setUsers(data);
++          setSearched(trimmed ? { mode, term: trimmed } : null);
++          setLoaded(true);
++        } catch (err) {
++          if (axios.isCancel(err)) return;
++          console.error(err);
++          setError("Error loading Public Vault");
++          setLoaded(true);
++        }
++      },
++      trimmed ? 300 : 0,
++    );
++    return () => {
++      clearTimeout(timer);
++      controller.abort();
++    };
++  }, [term, mode]);
+ 
+   function handleLogOut() {
+     clearToken();
+@@ -84,7 +82,7 @@
+           </p>
+         </div>
+ 
+-        <form onSubmit={handleSearch} className="mb-8 flex max-w-2xl flex-col gap-3 sm:flex-row">
++        <form onSubmit={(e) => e.preventDefault()} className="mb-8 flex max-w-2xl flex-col gap-3 sm:flex-row">
+           <div
+             className="flex rounded-full border border-line bg-surface p-1 text-sm"
+             role="group"
+@@ -118,7 +116,7 @@
+             {(term || searched) && (
+               <button
+                 type="button"
+-                onClick={clearSearch}
++                onClick={() => setTerm("")}
+                 aria-label="Clear search"
+                 className="absolute right-3 top-1/2 -translate-y-1/2 text-ink-soft hover:text-ink"
+               >
+@@ -126,13 +124,6 @@
+               </button>
+             )}
+           </div>
+-
+-          <button
+-            type="submit"
+-            className="rounded-full bg-brand px-6 py-2.5 text-sm font-medium text-white"
+-          >
+-            Search
+-          </button>
+         </form>
+ 
+         {error && (
+@@ -146,10 +137,10 @@
+             <div className="mb-4 flex size-16 items-center justify-center rounded-full bg-tonal text-ink-soft">
+               <SearchX className="size-7" />
+             </div>
+-            <p className="text-lg font-medium">No such brain exists</p>
++            <p className="text-lg font-medium">No matching brains</p>
+             <p className="mt-1 text-sm text-ink-soft">
+-              No public brain has the {searched!.mode === "name" ? "name" : "ID"} “{searched!.term}
+-              ”. Check the spelling and try again.
++              No public brain {searched!.mode === "name" ? "name contains" : "ID starts with"} “
++              {searched!.term}”. Check the spelling and try again.
+             </p>
+           </div>
+         )}
+@@ -166,7 +157,7 @@
+ 
+         {searched && users.length > 1 && (
+           <p className="mb-4 text-sm text-ink-soft">
+-            {users.length} brains match “{searched.term}”. Use the ID to tell them apart.
++            {users.length} brains match “{searched.term}”.
+           </p>
+         )}
+ 
+--- a/frontend/src/app/userPage/page.tsx
++++ b/frontend/src/app/userPage/page.tsx
+@@ -10,6 +10,7 @@
+ import { YouTubeTabs } from "@/components/board/YouTubeTabs";
+ import { CreateContentModal } from "@/components/content/CreateContentModal";
+ import { CreateShareModal } from "@/components/content/CreateShareModal";
++import { DeleteBrainModal } from "@/components/content/DeleteBrainModal";
+ import { BoardLayout, ContentGrid, EmptyState } from "@/components/board/BoardLayout";
+ import BrainChat from "@/components/board/BrainChat";
+ import { ItemComments } from "@/components/board/ItemComments";
+@@ -46,6 +47,8 @@
+   /** All of the user's brains, and which one the board shows. */
+   const [brains, setBrains] = useState<Brain[]>([]);
+   const [brainId, setBrainId] = useState<string | null>(null);
++  /** The brain with content that is waiting for its name to be typed before deletion. */
++  const [deleting, setDeleting] = useState<Brain | null>(null);
+   /** Which brain's data the board last asked for, so a slow answer for a brain we left is dropped. */
+   const openBrain = useRef<string | null>(null);
+   /** The open brain: its sharing settings tell the board whether it has chat. */
+@@ -162,26 +165,30 @@
+       }
+     },
+     onDelete: async (b: Brain) => {
+-      if (
+-        !confirm(
+-          `Delete the brain "${b.brainName}" and everything in it (${b.itemCount} items, its collections, chat and comments)? This can't be undone.`,
+-        )
+-      )
+-        return;
+-      try {
+-        await axios.delete(`${API_BASE}/brains/${b._id}`, { headers: { Authorization: token } });
+-        // The server hands the default role to the oldest brain left when the default one goes.
+-        const fresh = (await fetchBrains()) ?? withoutBrain(brains, b._id);
+-        if (b._id === brainId) {
+-          const next = pickActiveBrain(fresh);
+-          if (next) setBrainId(next._id);
+-        }
+-      } catch (e) {
+-        alert(errorMessage(e, "Brain could not be deleted"));
+-      }
++      // Re-read the count: content may have been added from another tab or device.
++      const latest = (await fetchBrains())?.find((x) => x._id === b._id);
++      if (!latest) return;
++      if (latest.itemCount > 0) setDeleting(latest);
++      else if (confirm(`Delete the empty brain "${latest.brainName}"? This can't be undone.`))
++        await deleteBrain(latest);
+     },
+   };
+ 
++  const deleteBrain = async (b: Brain) => {
++    try {
++      await axios.delete(`${API_BASE}/brains/${b._id}`, { headers: { Authorization: token } });
++      setDeleting(null);
++      // The server hands the default role to the oldest brain left when the default one goes.
++      const fresh = (await fetchBrains()) ?? withoutBrain(brains, b._id);
++      if (b._id === brainId) {
++        const next = pickActiveBrain(fresh);
++        if (next) setBrainId(next._id);
++      }
++    } catch (e) {
++      alert(errorMessage(e, "Brain could not be deleted"));
++    }
++  };
++
+   const byName = (a: Collection, b: Collection) => a.name.localeCompare(b.name);
+   const errorMessage = (e: unknown, fallback: string) =>
+     (axios.isAxiosError(e) ? e.response?.data?.message : undefined) || fallback;
+@@ -422,6 +429,14 @@
+         />
+       )}
+ 
++      {deleting && (
++        <DeleteBrainModal
++          brain={deleting}
++          onClose={() => setDeleting(null)}
++          onConfirm={() => deleteBrain(deleting)}
++        />
++      )}
++
+       {shareStatus && (
+         <CreateShareModal
+           open
+--- a/frontend/src/components/content/DeleteBrainModal.tsx
++++ b/frontend/src/components/content/DeleteBrainModal.tsx
+@@ -0,0 +1,53 @@
++"use client";
++
++import { useState } from "react";
++import { Button } from "@/components/ui/Button";
++import { TextField } from "@/components/ui/Field";
++import { Modal } from "@/components/ui/Modal";
++import type { Brain } from "@/lib/brains";
++
++interface DeleteBrainModalProps {
++  brain: Brain;
++  onClose: () => void;
++  onConfirm: () => Promise<void>;
++}
++
++/** Deleting a brain that has content: the owner has to type its name first. */
++export function DeleteBrainModal({ brain, onClose, onConfirm }: DeleteBrainModalProps) {
++  const [typed, setTyped] = useState("");
++  const [busy, setBusy] = useState(false);
++  const matches = typed.trim() === brain.brainName.trim();
++
++  async function handleSubmit(e: React.FormEvent) {
++    e.preventDefault();
++    if (!matches || busy) return;
++    setBusy(true);
++    await onConfirm();
++    setBusy(false);
++  }
++
++  return (
++    <Modal open onClose={onClose} title="Delete brain">
++      <form onSubmit={handleSubmit} className="flex flex-col gap-4">
++        <p className="break-words text-sm text-ink-soft">
++          This permanently deletes <strong className="text-ink">{brain.brainName}</strong> and
++          everything in it ({brain.itemCount} items, its collections, chat and comments).
++        </p>
++        <TextField
++          label="Type the brain name to confirm"
++          value={typed}
++          onChange={(e) => setTyped(e.target.value)}
++          autoComplete="off"
++          autoFocus
++        />
++        <Button
++          type="submit"
++          variant="danger"
++          text={busy ? "Deleting..." : "Delete brain"}
++          disabled={!matches || busy}
++          fullWidth
++        />
++      </form>
++    </Modal>
++  );
++}

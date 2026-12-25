@@ -95,7 +95,7 @@ Owners manage sharing per brain under `/brains/:id/share` (above). These are the
 | Method | Path                     | Auth            | Query        | Response                                                                    |
 | ------ | ------------------------ | --------------- | ------------ | --------------------------------------------------------------------------- |
 | GET    | `/brain/shareable-users` | yes             | `?q=&limit=` | `[{ _id, username, displayName, avatarUrl }]`                               |
-| GET    | `/brain/public`          | no              | —            | public brains only (`hash`, `brainName`, `userId`)                          |
+| GET    | `/brain/public`          | no              | —            | public brains only (`hash`, `brainName`, `userId`); `?name=` partial match, `?id=` prefix                          |
 | GET    | `/brain/:hash`           | token if shared | —            | `{ content, brainName, visibility, chatEnabled }` (that brain's items only) |
 
 A private brain has no link, so `/brain/:hash/*` never opens one.

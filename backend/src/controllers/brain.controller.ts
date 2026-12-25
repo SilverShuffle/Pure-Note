@@ -55,9 +55,9 @@ export async function listPublicBrains(req: Request, res: Response) {
   const name = typeof req.query.name === "string" ? req.query.name.trim().slice(0, 80) : "";
 
   if (id) {
-    filter.hash = id; // exact match; implies it's a string
+    filter.hash = { $type: "string", $regex: `^${escapeRegex(id)}` }; // prefix, case-sensitive
   } else if (name) {
-    filter.brainName = { $regex: `^${escapeRegex(name)}$`, $options: "i" };
+    filter.brainName = { $regex: escapeRegex(name), $options: "i" };
   }
 
   res.json(await BrainModel.find(filter).select("hash brainName userId").lean());
