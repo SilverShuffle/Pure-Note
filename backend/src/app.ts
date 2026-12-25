@@ -6,9 +6,11 @@ import { apiRouter } from "./routes";
 
 export const app = express();
 
-app.use(cors({ origin: env.corsOrigin }));
-app.use(express.json());
+// Needed so rate limiting sees the real client IP when behind Nginx / a load balancer.
+app.set("trust proxy", env.trustProxy);
 
+app.use(cors({ origin: env.corsOrigin }));
+app.use(express.json({ limit: "20kb" }));
 app.get("/", (_req, res) => {
   res.send("Hello from Backend");
 });

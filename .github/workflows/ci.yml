@@ -1,9 +1,13 @@
 name: CI
 
+# Called by pipeline.yml, and runs on pull requests.
+
 on:
-  push:
-    branches: [main]
   pull_request:
+  workflow_call:
+
+permissions:
+  contents: read
 
 jobs:
   verify:
@@ -18,4 +22,5 @@ jobs:
       - run: npm run format:check
       - run: npm run lint
       - run: npm run typecheck
+      - run: npm test
       - run: npm run build

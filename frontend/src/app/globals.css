@@ -1,0 +1,107 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+@layer base {
+  /* ---------- Light theme (default) ---------- */
+  :root {
+    --page: 245 245 247;
+    --surface: 255 255 255; /* #ffffff */
+    --tonal: 232 232 237;
+    --line: 218 218 223;
+    --ink: 29 29 31;
+    --ink-soft: 110 110 115;
+    --brand: 0 102 204;
+    --brand-hover: 0 90 180;
+    --on-brand: 255 255 255;
+    --brand-tonal: 232 242 253;
+    --on-brand-tonal: 0 90 180;
+    --danger: 217 48 37; /* #d93025 */
+    --danger-tonal: 252 232 230; /* #fce8e6 */
+    --success: 24 128 56; /* #188038 */
+  }
+
+  /* ---------- Dark theme ---------- */
+  .dark {
+    --page: 0 0 0;
+    --surface: 28 28 30;
+    --tonal: 44 44 46;
+    --line: 56 56 58;
+    --ink: 245 245 247;
+    --ink-soft: 161 161 166;
+    --brand: 41 151 255;
+    --brand-hover: 100 178 255;
+    --on-brand: 0 17 36;
+    --brand-tonal: 16 42 72;
+    --on-brand-tonal: 130 194 255;
+    --danger: 242 139 130; /* #f28b82 */
+    --danger-tonal: 74 54 55;
+    --success: 129 201 149; /* #81c995 */
+  }
+
+  html {
+    color-scheme: light;
+    scroll-behavior: smooth;
+  }
+  html.dark {
+    color-scheme: dark;
+  }
+
+  body {
+    @apply bg-page font-sans text-ink antialiased;
+    letter-spacing: -0.006em;
+  }
+
+  ::selection {
+    background: rgb(var(--brand) / 0.25);
+  }
+
+  :focus-visible {
+    outline: 2px solid rgb(var(--brand));
+    outline-offset: 2px;
+  }
+
+  /* Keep browser autofill from painting a bright box in dark mode */
+  input:-webkit-autofill,
+  input:-webkit-autofill:focus {
+    -webkit-text-fill-color: rgb(var(--ink));
+    box-shadow: 0 0 0 1000px rgb(var(--surface)) inset;
+    transition: background-color 9999s ease-out;
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    html {
+      scroll-behavior: auto;
+    }
+    *,
+    *::before,
+    *::after {
+      animation-duration: 0.01ms !important;
+      transition-duration: 0.01ms !important;
+    }
+  }
+}
+
+/* ---------- Third-party embeds ----------
+   widgets.js / embed.js inject fixed widths (550px tweets, 326px min-width reels) via inline
+   styles. !important beats inline styles, so the embed always fits the card. */
+@layer components {
+  .pn-glass {
+    @apply bg-surface/75 backdrop-blur-xl backdrop-saturate-150;
+  }
+
+  .pn-embed .twitter-tweet,
+  .pn-embed .twitter-tweet-rendered,
+  .pn-embed .twitter-tweet iframe,
+  .pn-embed iframe.instagram-media,
+  .pn-embed blockquote.instagram-media {
+    width: 100% !important;
+    min-width: 0 !important;
+    max-width: 100% !important;
+    margin: 0 !important;
+  }
+  .pn-embed iframe.instagram-media {
+    border-radius: 0 !important;
+    box-shadow: none !important;
+  }
+}

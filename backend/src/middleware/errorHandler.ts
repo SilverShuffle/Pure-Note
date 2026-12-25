@@ -17,5 +17,10 @@ export function errorHandler(
     return;
   }
   console.error("Unhandled error:", err);
+  const status = (err as { status?: number })?.status;
+  if (status && status >= 400 && status < 500) {
+    res.status(status).json({ message: "Bad request" });
+    return;
+  }
   res.status(500).json({ message: "Internal Server Error" });
 }
