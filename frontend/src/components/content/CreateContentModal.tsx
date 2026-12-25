@@ -10,7 +10,7 @@ import { API_BASE } from "@/lib/config";
 import { getToken } from "@/lib/auth";
 import { type ContentItem, getContentType } from "@/lib/contentTypes";
 import type { Collection } from "@/lib/collections";
-import { detectContentType, SUPPORTED } from "@/lib/platform";
+import { resolveLinkType, withProtocol } from "@/lib/platform";
 
 interface CreateContentModalProps {
   open: boolean;
@@ -19,7 +19,9 @@ interface CreateContentModalProps {
   onSaved: (updated?: ContentItem) => void;
   /** Pass an item to edit it; omit to create a new one. */
   initial?: ContentItem | null;
-  /** The user's existing collections, newest state owned by the parent. */
+  /** The brain a new item is saved into. Editing never moves an item. */
+  brainId: string;
+  /** The brain's existing collections, newest state owned by the parent. */
   collections: Collection[];
   /** Creates a collection (POST) and adds it to the parent's list. */
   onCreateCollection: (name: string) => Promise<Collection>;
@@ -30,6 +32,7 @@ export function CreateContentModal({
   onClose,
   onSaved,
   initial,
+  brainId,
   collections,
   onCreateCollection,
 }: CreateContentModalProps) {
@@ -44,13 +47,14 @@ export function CreateContentModal({
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
 
-  const trimmed = link.trim();
+  // "youtube.com/x" is accepted: https:// is added for the user.
+  const trimmed = withProtocol(link);
   const unchanged = Boolean(initial) && trimmed === (initial?.link ?? "");
-  const type = unchanged ? initial!.type : trimmed ? detectContentType(trimmed) : "Notes";
+  const type = unchanged ? initial!.type : trimmed ? resolveLinkType(trimmed) : "Notes";
   const isNote = !trimmed;
 
   const validate = () => {
-    if (!type) return `Unsupported link. Use ${SUPPORTED}.`;
+    if (!type) return "That doesn't look like a valid web link";
     if (isNote && !title.trim()) return "Add a link, or a title for a note";
     if (isNote && !description.trim()) return "Description is required for Notes";
     return "";
@@ -64,9 +68,10 @@ export function CreateContentModal({
     setError("");
     const body = {
       title: title.trim(),
-      link: link.trim(),
+      link: trimmed,
       description: description.trim(),
       collectionIds,
+      brainId,
     };
     const headers = { Authorization: getToken() };
     try {
@@ -107,7 +112,11 @@ export function CreateContentModal({
           onChange={(e) => setLink(e.target.value)}
         />
         <p className="text-xs text-ink-soft">
-          {type ? `Will be saved as ${getContentType(type).label}` : `Supported: ${SUPPORTED}`}
+          {type === "Link"
+            ? "Will be saved under Links. We'll try to fetch its details."
+            : type
+              ? `Will be saved as ${getContentType(type).label}`
+              : "Enter a valid web address"}
         </p>
 
         <TextField

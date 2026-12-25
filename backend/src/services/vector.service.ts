@@ -1,5 +1,6 @@
 import { Types } from "mongoose";
 import { ContentChunkModel } from "../models/contentChunk.model";
+import type { BrainScope } from "./brainAccess.service";
 import { getEmbedding } from "./embedding.service";
 
 const CHUNK_WORDS = 150;
@@ -25,6 +26,7 @@ export function combineDescription(user = "", scraped = ""): string {
 interface Indexable {
   _id: Types.ObjectId;
   userId?: unknown;
+  brainId?: unknown;
   title?: unknown;
   description?: unknown;
   metadata?: unknown;
@@ -50,6 +52,7 @@ export async function indexContent(doc: Indexable): Promise<void> {
       chunks.push({
         contentId: doc._id,
         userId: doc.userId as Types.ObjectId,
+        brainId: doc.brainId as Types.ObjectId | undefined,
         index,
         text,
         embedding: await getEmbedding(text),
@@ -62,8 +65,11 @@ export async function indexContent(doc: Indexable): Promise<void> {
   }
 }
 
-/** Best-matching chunk per item, highest score first. */
-export async function searchChunks(userId: Types.ObjectId, query: string, limit: number) {
+/**
+ * Best-matching chunk per item of one brain, highest score first.
+ * Needs `userId` and `brainId` declared as filter fields in the Atlas `chunk_vector` index.
+ */
+export async function searchChunks({ userId, brainId }: BrainScope, query: string, limit: number) {
   const hits = await ContentChunkModel.aggregate<{
     contentId: Types.ObjectId;
     text: string;
@@ -74,7 +80,7 @@ export async function searchChunks(userId: Types.ObjectId, query: string, limit:
         index: "chunk_vector",
         path: "embedding",
         queryVector: await getEmbedding(query),
-        filter: { userId },
+        filter: { userId, brainId },
         numCandidates: 200,
         limit: 30, // several chunks can belong to one item
       },

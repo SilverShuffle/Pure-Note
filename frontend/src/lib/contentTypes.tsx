@@ -113,7 +113,7 @@ export const CONTENT_TYPES = [
   },
   {
     type: "Link",
-    label: "Other links",
+    label: "Links",
     icon: <LinkIcon size="md" />,
     titleRequired: false,
     linkRequired: true,
@@ -132,6 +132,8 @@ export interface ContentItem {
   link?: string;
   description?: string;
   userDescription?: string;
+  /** What the scraper found at the link. Absent when the page could not be fetched. */
+  metadata?: { title?: string; description?: string; image?: string };
   /** Ids of the collections this item is in. Empty/absent = General. */
   collections?: string[];
   createdAt?: string;

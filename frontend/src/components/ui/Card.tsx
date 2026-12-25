@@ -1,9 +1,12 @@
 "use client";
 
 import { useState } from "react";
-import { Pencil, Trash2 } from "lucide-react";
+import { Heart, MessageCircle, Pencil, Trash2 } from "lucide-react";
 import { ContentPreview } from "@/components/content/ContentPreview";
 import { ContentViewer } from "@/components/content/ContentViewer";
+import type { CardEngagement } from "@/hooks/useBrainEngagement";
+import { formatCount } from "@/lib/brainEngagement";
+import { cn } from "@/lib/cn";
 import { type ContentItem, getContentType } from "@/lib/contentTypes";
 import { hostname, isHttpUrl } from "@/lib/embedUrls";
 
@@ -11,15 +14,20 @@ interface CardProps {
   item: ContentItem;
   onEdit?: (item: ContentItem) => void;
   onDelete?: (item: ContentItem) => void;
+  /** Like and comment buttons, for items of a shared or public brain that has them switched on. */
+  engagement?: CardEngagement;
 }
 
 const actionBtn =
   "inline-flex size-8 items-center justify-center rounded-full text-ink-soft transition-colors hover:bg-tonal hover:text-ink";
 
+const engageBtn =
+  "inline-flex h-8 items-center gap-1.5 rounded-full px-2.5 text-xs font-medium text-ink-soft transition-colors hover:bg-tonal hover:text-ink disabled:cursor-not-allowed disabled:opacity-60 disabled:hover:bg-transparent disabled:hover:text-ink-soft";
+
 const shortDate = (iso?: string) =>
   iso ? new Date(iso).toLocaleDateString(undefined, { month: "short", day: "numeric" }) : null;
 
-export function Card({ item, onEdit, onDelete }: CardProps) {
+export function Card({ item, onEdit, onDelete, engagement }: CardProps) {
   const [viewing, setViewing] = useState(false);
   const def = getContentType(item.type);
   const link = isHttpUrl(item.link) ? item.link : undefined;
@@ -95,6 +103,33 @@ export function Card({ item, onEdit, onDelete }: CardProps) {
           </div>
         )}
       </div>
+
+      {engagement && (
+        <div className="flex items-center gap-1 border-t border-line px-3 py-1.5">
+          <button
+            type="button"
+            onClick={engagement.onLike}
+            disabled={!engagement.canLike}
+            aria-pressed={engagement.liked}
+            aria-label={engagement.liked ? "Unlike" : "Like"}
+            title={engagement.canLike ? (engagement.liked ? "Unlike" : "Like") : "Log in to like"}
+            className={cn(engageBtn, engagement.liked && "text-danger hover:text-danger")}
+          >
+            <Heart className={cn("size-4", engagement.liked && "fill-current")} />
+            {engagement.likes > 0 && formatCount(engagement.likes)}
+          </button>
+          <button
+            type="button"
+            onClick={engagement.onComments}
+            aria-label={engagement.comments > 0 ? `Comments (${engagement.comments})` : "Comments"}
+            title="Comments"
+            className={engageBtn}
+          >
+            <MessageCircle className="size-4" />
+            {engagement.comments > 0 && formatCount(engagement.comments)}
+          </button>
+        </div>
+      )}
 
       {viewing && <ContentViewer item={item} def={def} onClose={() => setViewing(false)} />}
     </article>

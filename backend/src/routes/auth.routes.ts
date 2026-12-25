@@ -1,11 +1,12 @@
 import { Router } from "express";
 import * as ctrl from "../controllers/auth.controller";
-import { authLimiter } from "../middleware/rateLimit";
+import { authLimiter, usernameLimiter } from "../middleware/rateLimit";
 import { asyncHandler as h } from "../utils/asyncHandler";
 
 export const authRouter = Router();
 
-authRouter.get("/check-username", h(ctrl.checkUsername));
+authRouter.get("/check-username", usernameLimiter, h(ctrl.checkUsername));
+authRouter.get("/suggest-username", usernameLimiter, h(ctrl.suggestUsername));
 authRouter.get("/check-email", h(ctrl.checkEmail));
 authRouter.post("/send-otp", authLimiter, h(ctrl.sendOtp));
 authRouter.post("/verify-otp", authLimiter, h(ctrl.verifyOtpHandler));

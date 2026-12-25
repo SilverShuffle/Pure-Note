@@ -38,7 +38,7 @@ export function query<T>(result: T) {
     then: (resolve: (v: T) => unknown, reject?: (e: unknown) => unknown) =>
       Promise.resolve(result).then(resolve, reject),
   };
-  for (const name of ["select", "sort", "limit", "lean", "populate"]) {
+  for (const name of ["select", "sort", "limit", "lean", "populate", "collation"]) {
     q[name] = (...args: unknown[]) => {
       calls[name] = args;
       return q;

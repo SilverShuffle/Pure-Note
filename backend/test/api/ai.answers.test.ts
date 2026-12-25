@@ -5,7 +5,8 @@ import assert from "node:assert/strict";
 import { afterEach, beforeEach, mock, test } from "node:test";
 import request from "supertest";
 import { app } from "../../src/app";
-import { ContentChunkModel, ContentModel, LinkModel } from "../../src/models";
+import { ContentChunkModel, ContentModel } from "../../src/models";
+import { brainDoc, stubBrains } from "../helpers/fakeBrains";
 import { newId, query, tokenFor } from "../helpers/http";
 
 const me = newId();
@@ -27,7 +28,9 @@ const groqReply = (content: string, status = 200) =>
   );
 
 let fetchMock: ReturnType<typeof mock.method>;
+const myBrain = brainDoc({ userId: me, isDefault: true });
 beforeEach(() => {
+  stubBrains([myBrain]); // no brainId in the request: the user's default brain
   library.intent = [
     {
       _id: newId(),

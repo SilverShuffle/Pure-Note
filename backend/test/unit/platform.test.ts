@@ -1,7 +1,7 @@
 import "../helpers/env";
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { detectContentType } from "../../src/utils/platform";
+import { detectContentType, resolveLinkType, withProtocol } from "../../src/utils/platform";
 
 test("recognises each supported platform and its common URL forms", () => {
   const cases: [string, string][] = [
@@ -44,4 +44,28 @@ test("rejects non-http schemes and garbage", () => {
   ]) {
     assert.equal(detectContentType(url), null, url);
   }
+});
+
+test("withProtocol adds https:// only when there is no scheme", () => {
+  assert.equal(withProtocol("example.com/a"), "https://example.com/a");
+  assert.equal(withProtocol("  youtu.be/x  "), "https://youtu.be/x");
+  assert.equal(withProtocol("//example.com/a"), "https://example.com/a");
+  assert.equal(withProtocol("localhost:3000/x"), "https://localhost:3000/x");
+  assert.equal(withProtocol("http://a.com"), "http://a.com");
+  assert.equal(withProtocol("javascript:alert(1)"), "javascript:alert(1)");
+  assert.equal(withProtocol(""), "");
+});
+
+test("resolveLinkType: platform, Link for any other web address, or null", () => {
+  assert.equal(resolveLinkType("https://youtu.be/x"), "Youtube");
+  assert.equal(resolveLinkType("https://example.com/article"), "Link");
+  assert.equal(resolveLinkType("https://youtube.com.evil.com/x"), "Link"); // look-alike: plain link, no embed
+  for (const bad of [
+    "javascript:alert(1)",
+    "ftp://a.com",
+    "https://hello",
+    "https://not a url",
+    "",
+  ])
+    assert.equal(resolveLinkType(bad), null, bad);
 });

@@ -1,7 +1,16 @@
 import { model, Schema } from "mongoose";
 
 const userSchema = new Schema({
+  /**
+   * Public handle (`@sam`). New usernames are validated + lowercased in the controllers (see utils/username.ts);
+   * older accounts may still contain capitals, so no `lowercase` setter here (it would also rewrite query filters).
+   */
   username: { type: String, unique: true, required: true },
+  /**
+   * False only for usernames we generated for Google / GitHub sign-ups that the person hasn't
+   * confirmed yet. Missing (older accounts) or true means the username is final.
+   */
+  usernameConfirmed: { type: Boolean },
   email: { type: String, unique: true, required: true, lowercase: true, trim: true },
   /** Absent for accounts that only use Google / GitHub / passkeys. */
   password: { type: String },

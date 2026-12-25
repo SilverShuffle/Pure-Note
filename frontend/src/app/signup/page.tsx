@@ -3,15 +3,17 @@
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import axios from "axios";
-import { useState, useEffect } from "react";
+import { useState, useEffect, useRef } from "react";
 import { Eye, EyeOff, Lock, Mail, User } from "lucide-react";
 import { SocialAuth } from "@/components/auth/SocialAuth";
+import { UsernameSuggestions } from "@/components/auth/UsernameSuggestions";
 import { AuthShell, authLink } from "@/components/layout/AuthShell";
 import { Button } from "@/components/ui/Button";
 import { TextField, iconButtonClass } from "@/components/ui/Field";
 import { signupSchema } from "@/lib/validation";
 import { setFlow } from "@/lib/flowState";
 import { API_BASE } from "@/lib/config";
+import { fetchUsernameSuggestions, USERNAME_RE } from "@/lib/username";
 
 export default function SignUp() {
   const [username, setUsername] = useState("");
@@ -19,6 +21,10 @@ export default function SignUp() {
   const [password, setPassword] = useState("");
 
   const [usernameStatus, setUsernameStatus] = useState("");
+  const [suggestions, setSuggestions] = useState<string[]>([]);
+  const [suggestLoading, setSuggestLoading] = useState(false);
+  // Once the person types or picks a username, suggestions never overwrite it.
+  const usernameTouched = useRef(false);
   const [emailStatus, setEmailStatus] = useState("");
   const [usernameFocused, setUsernameFocused] = useState(false);
   const [emailFocused, setEmailFocused] = useState(false);
@@ -35,7 +41,7 @@ export default function SignUp() {
     });
   }
 
-  const isUsernameValid = (name: string): boolean => /^[a-zA-Z0-9_]{3,30}$/.test(name);
+  const isUsernameValid = (name: string): boolean => USERNAME_RE.test(name);
   const isEmailValid = (mail: string): boolean => /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(mail);
 
   useEffect(() => {
@@ -45,14 +51,44 @@ export default function SignUp() {
     }
     const timer = setTimeout(async () => {
       try {
-        const res = await axios.get<any>(`${API_BASE}/check-username?username=${username}`);
+        const res = await axios.get<any>(`${API_BASE}/check-username`, { params: { username } });
         setUsernameStatus(res.data.available ? "available" : "taken");
+        if (!res.data.available) loadSuggestions({ q: username });
       } catch {
         setUsernameStatus("error");
       }
     }, 500);
     return () => clearTimeout(timer);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [username]);
+
+  async function loadSuggestions(seed: { email?: string; q?: string }, more = false) {
+    setSuggestLoading(true);
+    try {
+      const list = await fetchUsernameSuggestions({ ...seed, exclude: more ? suggestions : [] });
+      setSuggestions(list);
+      // Pre-fill only if the person hasn't started on the field themselves.
+      if (!usernameTouched.current && !more && list[0]) setUsername(list[0]);
+    } catch {
+      /* suggestions are optional; the form works without them */
+    } finally {
+      setSuggestLoading(false);
+    }
+  }
+
+  // Once a valid email is entered, suggest usernames based on it (e.g. jane.doe@... -> jane_doe).
+  useEffect(() => {
+    if (!email || !isEmailValid(email) || usernameTouched.current) return;
+    const timer = setTimeout(() => loadSuggestions({ email }), 600);
+    return () => clearTimeout(timer);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [email]);
+
+  function pickUsername(value: string) {
+    usernameTouched.current = true;
+    setUsername(value);
+    clearError("username");
+  }
 
   useEffect(() => {
     if (!email || !isEmailValid(email)) {
@@ -61,7 +97,7 @@ export default function SignUp() {
     }
     const timer = setTimeout(async () => {
       try {
-        const res = await axios.get<any>(`${API_BASE}/check-email?email=${email}`);
+        const res = await axios.get<any>(`${API_BASE}/check-email`, { params: { email } });
         setEmailStatus(res.data.available ? "available" : "taken");
       } catch {
         setEmailStatus("error");
@@ -142,7 +178,8 @@ export default function SignUp() {
           icon={<User />}
           value={username}
           onChange={(e) => {
-            setUsername(e.target.value);
+            usernameTouched.current = true;
+            setUsername(e.target.value.toLowerCase().replace(/\s/g, ""));
             clearError("username");
           }}
           onFocus={() => setUsernameFocused(true)}
@@ -150,6 +187,15 @@ export default function SignUp() {
           autoComplete="username"
           hint={usernameHint?.text}
           tone={usernameHint?.tone}
+        />
+        <UsernameSuggestions
+          suggestions={suggestions}
+          current={username}
+          loading={suggestLoading}
+          onPick={pickUsername}
+          onShuffle={() =>
+            loadSuggestions({ email: isEmailValid(email) ? email : undefined, q: username }, true)
+          }
         />
 
         <TextField

@@ -3,11 +3,16 @@ import "../helpers/fakeEmbedding"; // before src imports: no ML model in tests
 import assert from "node:assert/strict";
 import { afterEach, mock, test } from "node:test";
 import { Types } from "mongoose";
-import { ContentChunkModel, ContentModel, LinkModel } from "../../src/models";
-import { resolveTargetUserId, searchContent } from "../../src/services/search.service";
+import { ContentChunkModel, ContentModel } from "../../src/models";
+import { resolveBrainScope } from "../../src/services/brainAccess.service";
+import { searchContent } from "../../src/services/search.service";
+import { brainDoc, stubBrains } from "../helpers/fakeBrains";
 import { fakeReq, newId, query, tokenFor } from "../helpers/http";
 
 afterEach(() => mock.restoreAll());
+
+/** Who is searching which brain. */
+const scopeOf = (userId = newId(), brainId = newId()) => ({ userId, brainId });
 
 const doc = (id: Types.ObjectId, title: string) => ({
   _id: id,
@@ -37,7 +42,7 @@ test("searchContent: merges vector + keyword results, vector wins on duplicates,
     regexDocs: [doc(a, "A"), doc(c, "C")], // A appears in both lists
   });
 
-  const out = await searchContent(newId(), "rust", 10);
+  const out = await searchContent(scopeOf(), "rust", 10);
 
   assert.deepEqual(
     out.map((r: any) => r.title),
@@ -54,58 +59,93 @@ test("searchContent: merges vector + keyword results, vector wins on duplicates,
 
 test("searchContent: respects the limit", async () => {
   stubDb({ regexDocs: [doc(newId(), "1"), doc(newId(), "2"), doc(newId(), "3")] });
-  assert.equal((await searchContent(newId(), "x", 2)).length, 2);
+  assert.equal((await searchContent(scopeOf(), "x", 2)).length, 2);
 });
 
-test("searchContent: every DB query is scoped to the caller's userId", async () => {
-  const user = newId();
+test("searchContent: every DB query is scoped to the owner AND to the one brain", async () => {
+  const scope = scopeOf();
   const hit = newId();
   const find = stubDb({
     hits: [{ contentId: hit, text: "t", score: 0.8 }],
     vectorDocs: [doc(hit, "H")],
   });
-  await searchContent(user, "anything", 5);
+  await searchContent(scope, "anything", 5);
   assert.equal(find.mock.callCount(), 2);
-  for (const call of find.mock.calls)
-    assert.equal(String((call.arguments[0] as any).userId), String(user));
+  for (const call of find.mock.calls) {
+    const filter = call.arguments[0] as any;
+    assert.equal(String(filter.userId), String(scope.userId));
+    assert.equal(
+      String(filter.brainId),
+      String(scope.brainId),
+      "items of the owner's other brains",
+    );
+  }
 });
 
 test("searchContent: escapes the search term before using it as a regex", async () => {
   const find = stubDb({});
-  await searchContent(newId(), "c++ (draft)", 5);
+  await searchContent(scopeOf(), "c++ (draft)", 5);
   const filter = find.mock.calls[1].arguments[0] as any;
   assert.equal(filter.$or[0].title.$regex, "c\\+\\+ \\(draft\\)");
 });
 
 test("searchContent: drops vector hits whose document no longer exists", async () => {
   stubDb({ hits: [{ contentId: newId(), text: "orphan", score: 0.99 }], vectorDocs: [] });
-  assert.deepEqual(await searchContent(newId(), "x", 5), []);
+  assert.deepEqual(await searchContent(scopeOf(), "x", 5), []);
 });
 
-test("resolveTargetUserId: without a hash it needs a login and returns the caller", async () => {
-  await assert.rejects(resolveTargetUserId(fakeReq(), undefined), (e: any) => e.statusCode === 401);
+test("resolveBrainScope: without a hash it needs a login and uses the caller's default brain", async () => {
+  await assert.rejects(resolveBrainScope(fakeReq(), {}), (e: any) => e.statusCode === 401);
   const me = newId();
-  assert.equal(await resolveTargetUserId(fakeReq(tokenFor(me)), undefined), me.toString());
+  const mine = brainDoc({ userId: me, isDefault: true });
+  stubBrains([mine]);
+  const scope = await resolveBrainScope(fakeReq(tokenFor(me)), {});
+  assert.equal(String(scope.userId), me.toString());
+  assert.equal(String(scope.brainId), mine._id.toString());
 });
 
-test("resolveTargetUserId: with a hash it returns the OWNER, and enforces shared-brain rules", async () => {
-  const [owner, friend, stranger] = [newId(), newId(), newId()];
-  const links: Record<string, any> = {
-    pub: { hash: "pub", userId: owner, visibility: "public", sharedWith: [] },
-    sh: { hash: "sh", userId: owner, visibility: "shared", sharedWith: [friend] },
-  };
-  mock.method(LinkModel, "findOne", (async ({ hash }: any) => links[hash] ?? null) as never);
+test("resolveBrainScope: a brainId must be one of the caller's own brains", async () => {
+  const [me, other] = [newId(), newId()];
+  const second = brainDoc({ userId: me });
+  const theirs = brainDoc({ userId: other });
+  stubBrains([brainDoc({ userId: me, isDefault: true }), second, theirs]);
+  const req = fakeReq(tokenFor(me));
 
-  assert.equal(
-    await resolveTargetUserId(fakeReq(), "pub"),
-    owner.toString(),
-    "anonymous can search a public brain",
-  );
-  assert.equal(await resolveTargetUserId(fakeReq(tokenFor(friend)), "sh"), owner.toString());
-  await assert.rejects(resolveTargetUserId(fakeReq(), "sh"), (e: any) => e.statusCode === 401);
+  const scope = await resolveBrainScope(req, { brainId: second._id.toString() });
+  assert.equal(String(scope.brainId), second._id.toString());
   await assert.rejects(
-    resolveTargetUserId(fakeReq(tokenFor(stranger)), "sh"),
+    resolveBrainScope(req, { brainId: theirs._id.toString() }),
+    (e: any) => e.statusCode === 404,
+    "another user's brain looks like a missing one",
+  );
+  await assert.rejects(
+    resolveBrainScope(req, { brainId: "nope" }),
+    (e: any) => e.statusCode === 400,
+  );
+});
+
+test("resolveBrainScope: with a hash it returns the shared brain and OWNER, and enforces its rules", async () => {
+  const [owner, friend, stranger] = [newId(), newId(), newId()];
+  const pub = brainDoc({ userId: owner, hash: "pub", visibility: "public" });
+  const sh = brainDoc({ userId: owner, hash: "sh", visibility: "shared", sharedWith: [friend] });
+  const priv = brainDoc({ userId: owner, visibility: "private" });
+  stubBrains([pub, sh, priv]);
+
+  const anon = await resolveBrainScope(fakeReq(), { hash: "pub" });
+  assert.equal(String(anon.userId), owner.toString(), "anonymous can search a public brain");
+  assert.equal(String(anon.brainId), pub._id.toString());
+  const invited = await resolveBrainScope(fakeReq(tokenFor(friend)), { hash: "sh" });
+  assert.equal(String(invited.brainId), sh._id.toString());
+  await assert.rejects(
+    resolveBrainScope(fakeReq(), { hash: "sh" }),
+    (e: any) => e.statusCode === 401,
+  );
+  await assert.rejects(
+    resolveBrainScope(fakeReq(tokenFor(stranger)), { hash: "sh" }),
     (e: any) => e.statusCode === 403,
   );
-  await assert.rejects(resolveTargetUserId(fakeReq(), "missing"), (e: any) => e.statusCode === 404);
+  await assert.rejects(
+    resolveBrainScope(fakeReq(), { hash: "missing" }),
+    (e: any) => e.statusCode === 404,
+  );
 });

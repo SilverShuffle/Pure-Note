@@ -21,6 +21,8 @@ interface BoardLayoutProps {
   onSearchResults: (results: any) => void;
   onClearSearch: () => void;
   hash?: string;
+  /** The signed-in user's open brain (own dashboard only). Search and Ask AI stay inside it. */
+  brainId?: string;
   /** Collections list in the sidebar. Omit on public boards. */
   collectionsNav?: CollectionsNav;
   /** Buttons shown in the header (e.g. Add content / Share). */
@@ -43,6 +45,7 @@ export function BoardLayout({
   onSearchResults,
   onClearSearch,
   hash,
+  brainId,
   collectionsNav,
   actions,
   chips,
@@ -81,13 +84,15 @@ export function BoardLayout({
 
           <div className="min-w-[180px] flex-1 sm:max-w-2xl">
             <SearchComponent
+              key={hash ?? brainId}
               onSearchResults={onSearchResults}
               onClearSearch={onClearSearch}
               hash={hash}
+              brainId={brainId}
             />
           </div>
 
-          <div className="ml-auto flex items-center gap-2">
+          <div className="ml-auto flex min-w-0 items-center gap-2">
             {actions}
             <ThemeToggle />
           </div>
@@ -119,7 +124,8 @@ export function BoardLayout({
       </div>
 
       {/* Outside the header: its backdrop-blur traps position:fixed children */}
-      <AskAIChat hash={hash} />
+      {/* key: a new brain starts a new conversation */}
+      <AskAIChat key={hash ?? brainId} hash={hash} brainId={brainId} />
     </div>
   );
 }

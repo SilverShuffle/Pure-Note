@@ -1,10 +1,12 @@
 import bcrypt from "bcrypt";
 import { Request, Response } from "express";
 import { OTP_PURPOSES, OtpPurpose, UserModel } from "../models";
+import { isUsernameTaken, suggestUsernames } from "../services/account.service";
 import { assertProof, issueOtp, verifyOtp } from "../services/otp.service";
 import { signSessionToken } from "../services/token.service";
 import { AppError } from "../utils/AppError";
 import { normalizeEmail } from "../utils/email";
+import { normalizeUsername, usernameProblem } from "../utils/username";
 
 const BCRYPT_ROUNDS = 10;
 
@@ -13,9 +15,26 @@ const parsePurpose = (value: unknown): OtpPurpose => {
   return value as OtpPurpose;
 };
 
+/** GET /check-username?username=  ->  { available, valid, reason? } */
 export async function checkUsername(req: Request, res: Response) {
-  const user = await UserModel.findOne({ username: String(req.query.username ?? "") });
-  res.json({ available: !user });
+  const username = normalizeUsername(req.query.username);
+  const reason = usernameProblem(username);
+  if (reason) return res.json({ available: false, valid: false, reason });
+  res.json({ available: !(await isUsernameTaken(username)), valid: true });
+}
+
+const queryString = (v: unknown, max: number) => (typeof v === "string" ? v.slice(0, max) : "");
+
+/**
+ * GET /suggest-username?name=&email=&q=&exclude=a,b  ->  { suggestions: string[] }
+ * Free usernames based on the person's name / email (or on `q`, the username they typed that was taken).
+ * `exclude` is what the form already showed, so "shuffle" returns new ones.
+ */
+export async function suggestUsername(req: Request, res: Response) {
+  const name = queryString(req.query.name, 80) || queryString(req.query.q, 40);
+  const email = normalizeEmail(queryString(req.query.email, 254));
+  const exclude = queryString(req.query.exclude, 400).split(",").slice(0, 20);
+  res.json({ suggestions: await suggestUsernames({ name, email }, { exclude }) });
 }
 
 export async function checkEmail(req: Request, res: Response) {
@@ -39,20 +58,31 @@ export async function verifyOtpHandler(req: Request, res: Response) {
 }
 
 export async function signup(req: Request, res: Response) {
-  const { username, password, verificationToken } = req.body;
+  const { password, verificationToken } = req.body;
+  const username = normalizeUsername(req.body.username);
   const email = normalizeEmail(req.body.email);
   if (!username || !email || !password) throw new AppError(400, "All fields are required");
+  const problem = usernameProblem(username);
+  if (problem) throw new AppError(400, problem);
   assertProof(verificationToken, email, "signup");
 
-  const existing = await UserModel.findOne({ $or: [{ email }, { username }] });
-  if (existing) throw new AppError(409, "Email or username already exists");
+  if (await UserModel.exists({ email })) throw new AppError(409, "Email already exists");
+  if (await isUsernameTaken(username)) throw new AppError(409, "Username is already taken");
 
-  await UserModel.create({
-    username,
-    email,
-    emailVerified: true, // the OTP proof above shows the user controls this mailbox
-    password: await bcrypt.hash(password, BCRYPT_ROUNDS),
-  });
+  try {
+    await UserModel.create({
+      username,
+      email,
+      emailVerified: true, // the OTP proof above shows the user controls this mailbox
+      password: await bcrypt.hash(password, BCRYPT_ROUNDS),
+    });
+  } catch (err) {
+    // Two people claiming the same username / email at the same moment: the unique index decides.
+    if ((err as { code?: number }).code === 11000) {
+      throw new AppError(409, "Email or username already exists");
+    }
+    throw err;
+  }
   res.json({ message: "User created successfully" });
 }
 
@@ -77,7 +107,11 @@ export async function login(req: Request, res: Response) {
   if (!credential || !password) throw new AppError(400, "Credentials are required");
 
   const id = String(credential).trim();
-  const user = await UserModel.findOne({ $or: [{ username: id }, { email: id.toLowerCase() }] });
+  // Usernames are lowercase now, but older accounts may have capitals: try the text as typed too.
+  const lower = id.toLowerCase();
+  const user = await UserModel.findOne({
+    $or: [{ username: lower }, { username: id }, { email: lower }],
+  });
 
   // Same error for "no such user", "no password set" (OAuth/passkey-only) and "wrong password".
   const matches = user?.password ? await bcrypt.compare(String(password), user.password) : false;

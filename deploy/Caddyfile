@@ -1,0 +1,5 @@
+purenote-dev.indonesiacentral.cloudapp.azure.com {
+    @api path /api/* /health
+    reverse_proxy @api api:3000
+    reverse_proxy web:3000
+}

@@ -3,9 +3,10 @@ import mongoose from "mongoose";
 import { z } from "zod";
 import { ContentModel } from "../models/content.model";
 import { CollectionModel, RESERVED_COLLECTION_NAME } from "../models/collection.model";
+import { resolveOwnedBrain } from "../services/brain.service";
 import { AppError } from "../utils/AppError";
 
-const MAX_COLLECTIONS_PER_USER = 100;
+const MAX_COLLECTIONS_PER_BRAIN = 100;
 
 const nameSchema = z.object({
   name: z
@@ -36,8 +37,10 @@ function assertObjectId(id: unknown): string {
 
 const isDuplicateKey = (e: unknown) => (e as { code?: number } | null)?.code === 11000;
 
+/** GET /collections?brainId= — collections belong to one brain (the default brain without `brainId`). */
 export async function listCollections(req: Request, res: Response) {
-  const collections = await CollectionModel.find({ userId: req.userId })
+  const brain = await resolveOwnedBrain(req.userId!, req.query.brainId);
+  const collections = await CollectionModel.find({ userId: req.userId, brainId: brain._id })
     .select("name")
     .sort({ nameKey: 1 })
     .lean();
@@ -46,13 +49,20 @@ export async function listCollections(req: Request, res: Response) {
 
 export async function createCollection(req: Request, res: Response) {
   const { name, nameKey } = parseName(req.body);
-  if ((await CollectionModel.countDocuments({ userId: req.userId })) >= MAX_COLLECTIONS_PER_USER)
-    throw new AppError(400, `You can have up to ${MAX_COLLECTIONS_PER_USER} collections`);
+  const brain = await resolveOwnedBrain(req.userId!, req.body?.brainId);
+  if ((await CollectionModel.countDocuments({ brainId: brain._id })) >= MAX_COLLECTIONS_PER_BRAIN)
+    throw new AppError(400, `A brain can have up to ${MAX_COLLECTIONS_PER_BRAIN} collections`);
   try {
-    const doc = await CollectionModel.create({ name, nameKey, userId: req.userId });
+    const doc = await CollectionModel.create({
+      name,
+      nameKey,
+      userId: req.userId,
+      brainId: brain._id,
+    });
     res.status(201).json({ collection: { _id: doc._id, name: doc.name } });
   } catch (e) {
-    if (isDuplicateKey(e)) throw new AppError(409, "You already have a collection with that name");
+    if (isDuplicateKey(e))
+      throw new AppError(409, "This brain already has a collection with that name");
     throw e;
   }
 }
@@ -70,7 +80,8 @@ export async function renameCollection(req: Request, res: Response) {
     if (!doc) throw new AppError(404, "Collection not found");
     res.json({ collection: { _id: doc._id, name: doc.name } });
   } catch (e) {
-    if (isDuplicateKey(e)) throw new AppError(409, "You already have a collection with that name");
+    if (isDuplicateKey(e))
+      throw new AppError(409, "This brain already has a collection with that name");
     throw e;
   }
 }
