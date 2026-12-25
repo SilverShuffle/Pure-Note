@@ -82,7 +82,10 @@ export default function PublicVault() {
           </p>
         </div>
 
-        <form onSubmit={(e) => e.preventDefault()} className="mb-8 flex max-w-2xl flex-col gap-3 sm:flex-row">
+        <form
+          onSubmit={(e) => e.preventDefault()}
+          className="mb-8 flex max-w-2xl flex-col gap-3 sm:flex-row"
+        >
           <div
             className="flex rounded-full border border-line bg-surface p-1 text-sm"
             role="group"
