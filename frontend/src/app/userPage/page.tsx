@@ -10,6 +10,7 @@ import { filterLabel, matchesFilter } from "@/lib/contentTypes";
 import { YouTubeTabs } from "@/components/board/YouTubeTabs";
 import { CreateContentModal } from "@/components/content/CreateContentModal";
 import { CreateShareModal } from "@/components/content/CreateShareModal";
+import { DeleteBrainModal } from "@/components/content/DeleteBrainModal";
 import { BoardLayout, ContentGrid, EmptyState } from "@/components/board/BoardLayout";
 import BrainChat from "@/components/board/BrainChat";
 import { ItemComments } from "@/components/board/ItemComments";
@@ -46,6 +47,8 @@ function UserBoard() {
   /** All of the user's brains, and which one the board shows. */
   const [brains, setBrains] = useState<Brain[]>([]);
   const [brainId, setBrainId] = useState<string | null>(null);
+  /** The brain with content that is waiting for its name to be typed before deletion. */
+  const [deleting, setDeleting] = useState<Brain | null>(null);
   /** Which brain's data the board last asked for, so a slow answer for a brain we left is dropped. */
   const openBrain = useRef<string | null>(null);
   /** The open brain: its sharing settings tell the board whether it has chat. */
@@ -162,24 +165,28 @@ function UserBoard() {
       }
     },
     onDelete: async (b: Brain) => {
-      if (
-        !confirm(
-          `Delete the brain "${b.brainName}" and everything in it (${b.itemCount} items, its collections, chat and comments)? This can't be undone.`,
-        )
-      )
-        return;
-      try {
-        await axios.delete(`${API_BASE}/brains/${b._id}`, { headers: { Authorization: token } });
-        // The server hands the default role to the oldest brain left when the default one goes.
-        const fresh = (await fetchBrains()) ?? withoutBrain(brains, b._id);
-        if (b._id === brainId) {
-          const next = pickActiveBrain(fresh);
-          if (next) setBrainId(next._id);
-        }
-      } catch (e) {
-        alert(errorMessage(e, "Brain could not be deleted"));
-      }
+      // Re-read the count: content may have been added from another tab or device.
+      const latest = (await fetchBrains())?.find((x) => x._id === b._id);
+      if (!latest) return;
+      if (latest.itemCount > 0) setDeleting(latest);
+      else if (confirm(`Delete the empty brain "${latest.brainName}"? This can't be undone.`))
+        await deleteBrain(latest);
     },
+  };
+
+  const deleteBrain = async (b: Brain) => {
+    try {
+      await axios.delete(`${API_BASE}/brains/${b._id}`, { headers: { Authorization: token } });
+      setDeleting(null);
+      // The server hands the default role to the oldest brain left when the default one goes.
+      const fresh = (await fetchBrains()) ?? withoutBrain(brains, b._id);
+      if (b._id === brainId) {
+        const next = pickActiveBrain(fresh);
+        if (next) setBrainId(next._id);
+      }
+    } catch (e) {
+      alert(errorMessage(e, "Brain could not be deleted"));
+    }
   };
 
   const byName = (a: Collection, b: Collection) => a.name.localeCompare(b.name);
@@ -419,6 +426,14 @@ function UserBoard() {
           onSaved={handleSaved}
           collections={collections}
           onCreateCollection={createCollection}
+        />
+      )}
+
+      {deleting && (
+        <DeleteBrainModal
+          brain={deleting}
+          onClose={() => setDeleting(null)}
+          onConfirm={() => deleteBrain(deleting)}
         />
       )}
 
